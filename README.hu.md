@@ -20,15 +20,17 @@ Otthoni vagy irodai linuxos gépből olyan szervert csinál, amely a fejlesztőg
 ## Miért van
 
 Több AI-ügynök dolgozik egyszerre ugyanazon a gépen, és mindegyik buildel meg tesztel. Pár ilyen egymás mellett
-elfogyasztja a memóriát, a gép befagy, a böngésző és a szerkesztő leáll. Felhőben futtatni ugyanezt percre fizetsz.
+elfogyasztja a memóriát, a gép befagy, a böngésző és a szerkesztő leáll. Ha ugyanezt felhőben futtatod, percdíjat fizetsz.
 
 Egy félretett gép 16 GB memóriával erre elég. Ez a csomag ennyit ad hozzá:
 
-- **Sor.** Bárhány munkamenet kérhet ellenőrzést, egyszerre legfeljebb kettő fut, a második csak ha van elég memória.
+- **Sor.** Bárhány munkamenet kérhet ellenőrzést, egyszerre legfeljebb kettő fut, a második csak ha van
+  elég memória; egy kis szkriptteszt (`node --test …`, `bash ….test.sh`) futhat mellettük.
 - **Csak a commitolt kód megy át**, és abból is csak az, ami a szerveren még nincs meg. A `.env` fájlod nem.
-- **Kicsi előre.** Pár tesztfájl (`pnpm exec vitest run <fájlok>`) vagy egy típusellenőrzés (`pnpm typecheck`,
-  `pnpm exec tsc --noEmit`) nem vár a hosszú buildek mögött.
-- **Nincs kétszer ugyanaz.** Ha ugyanaz a commit ugyanazzal a paranccsal egy napon belül átment, az eredményt kapod vissza.
+- **A kicsik előre.** Pár tesztfájl (`pnpm exec vitest run <fájlok>`) vagy egy típusellenőrzés (`pnpm typecheck`,
+  `pnpm exec tsc --noEmit`) megelőzi a még várakozó hosszú buildeket.
+- **Semmi nem fut le kétszer.** Ha ugyanaz a commit ugyanazzal a paranccsal egy napon belül átment, az eredményt kapod vissza
+  (egy parancsnál, vagy `&&` jellel összefűzötteknél).
 - **Új commit leváltja a régit.** Ugyanannak az ágnak a régebbi ellenőrzése leáll, és a következő indul.
 - **Ami elakad, leáll.** Öt perc haladás nélkül vagy 90 perc összesen: vége, jön a következő.
 - **Eldobható Postgres** a teszteknek (`--db`), a memóriában, minden futáshoz új.
@@ -49,7 +51,7 @@ Egy félretett gép 16 GB memóriával erre elég. Ez a csomag ennyit ad hozzá:
 sudo adduser --disabled-password checks
 ```
 
-**2. SSH-kulcs.** A saját gépeden (az első sor csak akkor kell, ha még nincs kulcsod):
+**2. SSH-kulcs.** A saját gépeden (az első sor csak akkor kell, ha még nincs `~/.ssh/id_ed25519.pub` fájlod):
 
 ```bash
 ssh-keygen -t ed25519
@@ -63,7 +65,7 @@ sudo install -d -m 700 -o checks -g checks /home/checks/.ssh
 sudo install -m 600 -o checks -g checks /tmp/checks.pub /home/checks/.ssh/authorized_keys
 ```
 
-Aztán lépj be egyszer kézzel, hogy a szerver ujjlenyomatát elfogadd: `ssh checks@szerver`. Ha a kulcsodnak jelszava van,
+Aztán lépj be egyszer kézzel (`ssh checks@szerver`), fogadd el a szerver ujjlenyomatát, és lépj ki (`exit`). Ha a kulcsodnak jelszava van,
 legyen az `ssh-agent`-ben. Másik port vagy közbenső gép a `~/.ssh/config` fájlba való. Ha a szerver másik hálózaton van,
 használj magánhálózatot, például Tailscale-t. Az SSH-t ne nyisd ki az internet felé, és kapcsold ki a jelszavas belépést.
 
@@ -91,14 +93,15 @@ hasznoserver status
 
 <img src="assets/check.svg" alt="Egy ellenőrzés a terminálból" width="720">
 
-A kilépési kód a parancsodé. A **96** azt jelenti, hogy nincs eredmény (a szerver nem elérhető, vagy újabb commit
-érkezett): ez nem hibás teszt.
+A kilépési kód a parancsodé. A **96** azt jelenti, hogy nincs eredmény, és az üzenet megmondja, miért: a szerver nem
+elérhető, újabb commit érkezett, a függőségek telepítése nem sikerült, az ellenőrzés elakadt, vagy elfogyott a memória.
 
 AI-ügynöknek ennyi elég a `CLAUDE.md` vagy `AGENTS.md` fájlba:
 
 ```
 Build, teszt és típusellenőrzés nem fut ezen a gépen. Commitolj, aztán: hasznoserver check "<parancs>".
-A 96-os kilépési kód nem hiba, hanem hiányzó eredmény: kérd újra.
+A 96-os kilépési kód nem teszteredmény: olvasd el az üzenetet. A szerver nem elérhető: kérd még egyszer. A telepítés nem
+sikerült, leállt vagy elfogyott a memória: előbb az okot javítsd. Újabb commit jött: ne ismételd.
 ```
 
 ## A Claude Code-ban is látszik
@@ -111,7 +114,7 @@ A `hasznoserver hud` ugyanezt írja ki néhány színes sorban, és megjelöli a
 ```
 
 A szervert az összes munkamenet együtt legfeljebb 10 másodpercenként kérdezi, az állapotsort sosem váratja, és ha a
-szerver üres, nem ír ki semmit.
+szerver üres vagy nem elérhető, nem ír ki semmit.
 
 ### A FreeSwarmmal együtt
 
@@ -131,8 +134,8 @@ input=$(cat)
 
 **A logókhoz** betűtípus kell, és olyan terminál, amelyben egy-egy karakternek külön betűtípus adható. A
 [kittyben](https://sw.kovidgoyal.net/kitty/) másold az `assets/HasznoserverMarks.ttf` fájlt a `~/.local/share/fonts` mappába,
-írd az alábbi sort a `kitty.conf` fájlba, és a `~/.local/bin/hasznoserver hud` elé tedd oda: `HASZNOSERVER_LOGO=1`. Enélkül
-sima karakterek látszanak.
+írd az alábbi sort a `kitty.conf` fájlba, és a `~/.local/bin/hasznoserver hud` elé tedd oda: `HASZNOSERVER_LOGO=1`. Utána
+indítsd újra a kittyt. A betűtípus nélkül sima karakterek látszanak.
 
 ```
 symbol_map U+1F9FF,U+1F41D Hasznoserver Marks
@@ -148,7 +151,7 @@ symbol_map U+1F9FF,U+1F41D Hasznoserver Marks
 | `HASZNOSERVER_GATE` | a projekted teljes ellenőrzése, alapból `pnpm gate`; a `--ready` csak ezzel a paranccsal számít |
 | `REMOTE_CHECK_FRESH=1` | fusson újra akkor is, ha ugyanez a commit már átment |
 
-Amit nem kezel: részleges klón (előbb `git fetch --unshallow`), almodulok (submodule) és Git LFS-fájlok.
+Amit nem kezel: sekély (shallow) klón (előbb `git fetch --unshallow`), almodulok (submodule) és Git LFS-fájlok.
 
 ## Összekötés a Hasznóval
 
@@ -164,7 +167,7 @@ A sor a Haszno nélkül is működik, fiók nem kell hozzá. Ha van Haszno-bolto
 claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 ```
 
-A kulcs ott marad annak a felhasználónak a Claude-beállításaiban és a parancsai között: olvasási kulcsot adj, és töröld az
+A kulcs ott marad annak a felhasználónak a Claude-beállításaiban és a parancselőzményeiben: olvasási kulcsot adj, és töröld az
 oldalon, ha már nem kell.
 
 Utána kérdezhetsz tőle például piaci árakat, kulcsszavakat vagy a boltod termékeit. Parancssorból a
@@ -173,14 +176,14 @@ Utána kérdezhetsz tőle például piaci árakat, kulcsszavakat vagy a boltod t
 
 ## Biztonság
 
-- A szerver **lefuttatja, amit küldesz neki**, a függőségek telepítő szkriptjeivel együtt. Idegen ágát vagy pull
-  requestjét csak azután küldd be, hogy elolvastad.
+- A szerver **lefuttatja, amit küldesz neki**, a függőségek telepítő szkriptjeivel együtt. Idegen ágat vagy pull
+  requestet csak azután küldd be, hogy elolvastad.
 - **Egy szerver egy bizalmi kör.** Minden projekt ugyanazzal a felhasználóval fut, ezért az egyik kártékony függősége
   elolvashatja a többi kódját, átírhatja a tárolt eredményeket, és eléri az otthoni hálózatodat. Amiben kevésbé bízol,
   annak adj másik felhasználót vagy gépet.
 - A `checks` felhasználónak ne legyen `sudo` joga, és ne legyen nála semmilyen kulcs vagy jelszó.
 - A commit teljes git-előzménye átmegy, tehát az a jelszó is, amelyet egy későbbi commit kivett. A fájlok és a kimenet pár
-  nap után törlődnek; a már semmihez nem kellő git-objektumok két-három hét után, amíg érkeznek ellenőrzések. A csomagtár
+  nap után törlődnek; a már semmihez nem kellő git-objektumok a heti takarításnál, ha két hétnél régebbiek. A csomagtár
   (`~/gate/pnpm-store`) nem ürül.
 
 ## Hogyan működik

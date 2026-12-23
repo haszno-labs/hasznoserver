@@ -24,11 +24,13 @@ use up the memory, the machine freezes, and the browser and the editor get kille
 
 A spare machine with 16 GB of memory is enough. This package adds:
 
-- **A line.** Any number of sessions can ask for a check. At most two run at a time, the second only with enough memory free.
+- **A line.** Any number of sessions can ask for a check. At most two run at a time, the second only with
+  enough memory free; one small script test (`node --test …`, `bash ….test.sh`) may run beside them.
 - **Only committed code is sent**, and only the part the server does not have yet. Your `.env` is not.
 - **Small ones first.** A few test files (`pnpm exec vitest run <files>`) or a type check (`pnpm typecheck`,
-  `pnpm exec tsc --noEmit`) do not wait behind long builds.
-- **Never the same twice.** When the same commit passed the same command within a day, you get that result back.
+  `pnpm exec tsc --noEmit`) go ahead of long builds that are still waiting.
+- **Never the same twice.** When the same commit passed the same command within a day, you get that result back
+  (for one command, or several joined with `&&`).
 - **A new commit replaces the old one.** The older check of the same branch ends and the next one starts.
 - **What hangs is stopped.** Five minutes without progress, or 90 minutes in all.
 - **A throwaway Postgres** for tests (`--db`), in memory, new for every run.
@@ -49,7 +51,7 @@ A spare machine with 16 GB of memory is enough. This package adds:
 sudo adduser --disabled-password checks
 ```
 
-**2. An SSH key.** On your own machine (the first line only if you have no key yet):
+**2. An SSH key.** On your own machine (the first line only if you have no `~/.ssh/id_ed25519.pub` yet):
 
 ```bash
 ssh-keygen -t ed25519
@@ -63,7 +65,7 @@ sudo install -d -m 700 -o checks -g checks /home/checks/.ssh
 sudo install -m 600 -o checks -g checks /tmp/checks.pub /home/checks/.ssh/authorized_keys
 ```
 
-Then log in once by hand to accept the server's fingerprint: `ssh checks@server`. A key with a passphrase has to be in
+Then log in once by hand (`ssh checks@server`), accept the server's fingerprint, and leave with `exit`. A key with a passphrase has to be in
 `ssh-agent`. Another port or a jump host goes into `~/.ssh/config`. If the server is on another network, use a private
 network such as Tailscale. Do not open SSH to the internet, and turn off password logins.
 
@@ -90,14 +92,15 @@ hasznoserver status
 
 <img src="assets/check.svg" alt="A check from the terminal" width="720">
 
-The exit code is your command's. **96** means there is no result (the server is not reachable, or a newer commit came):
-that is not a failed test.
+The exit code is your command's. **96** means there is no result, and the message says why: the server is not reachable, a
+newer commit came, the dependencies could not be installed, the check hung, or it ran out of memory.
 
 For an AI agent this is enough in `CLAUDE.md` or `AGENTS.md`:
 
 ```
 Builds, tests and type checks do not run on this machine. Commit, then: hasznoserver check "<command>".
-Exit code 96 is not a failure but a missing result: ask again.
+Exit code 96 is no test result: read the message. Server not reachable: ask once more. Install failed, stopped or out of
+memory: fix the cause first. A newer commit came: do not repeat it.
 ```
 
 ## See it in Claude Code
@@ -110,7 +113,7 @@ Exit code 96 is not a failure but a missing result: ask again.
 ```
 
 It asks the server at most every 10 seconds for all sessions together, never makes the status line wait, and prints
-nothing when the server is idle.
+nothing when the server is idle or not reachable.
 
 ### Together with FreeSwarm
 
@@ -130,7 +133,7 @@ input=$(cat)
 
 **The logos** need a font, and a terminal that can give it single characters. In [kitty](https://sw.kovidgoyal.net/kitty/)
 copy `assets/HasznoserverMarks.ttf` to `~/.local/share/fonts`, add the line below to `kitty.conf`, and put
-`HASZNOSERVER_LOGO=1` in front of `~/.local/bin/hasznoserver hud`. Without it you see plain characters.
+`HASZNOSERVER_LOGO=1` in front of `~/.local/bin/hasznoserver hud`. Then restart kitty. Without the font you see plain characters.
 
 ```
 symbol_map U+1F9FF,U+1F41D Hasznoserver Marks
@@ -176,7 +179,7 @@ Then ask it for market prices, keywords or your shop's products. From the comman
   others' code, change stored results, and reach your home network. For work you trust less, use another user or machine.
 - Give the `checks` user no `sudo` rights, and keep no keys or passwords there.
 - The whole git history of the commit is sent, so also a password that a later commit removed. Files and output are deleted
-  after a few days; git objects that nothing needs any more after two to three weeks, as long as checks keep coming. The
+  after a few days; git objects that nothing needs any more in a weekly cleanup, once they are two weeks old. The
   package store (`~/gate/pnpm-store`) is not emptied.
 
 ## How it works

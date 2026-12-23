@@ -72,7 +72,7 @@ upload_run() {
 # On a completely full disk even this small upload fails: clean up from stdin, which writes nothing, then retry once.
 upload_run || { "${ssh_[@]}" "bash -s -- --clean" < "$here/remote-check-run.sh" && upload_run; } \
   || { echo "remote-check: $host is not reachable, or its disk is full" >&2; exit 96; }
-if ! "${ssh_[@]}" "test -f $dir/.ready && touch $dir"; then
+if ! "${ssh_[@]}" "test -f $dir/.ready && touch $dir && touch -c gate/repo.git/refs/checks/$head && test -f gate/repo.git/refs/checks/$head"; then # the ref keeps the commit from the weekly cleanup
   # Before the sending: on a full disk it would fail, and the cleanup inside the check would never be reached.
   "${ssh_[@]}" "$run --clean" < /dev/null
   # All heads share one repository there, so only what it does not have yet is sent, and a waiting check is an almost
