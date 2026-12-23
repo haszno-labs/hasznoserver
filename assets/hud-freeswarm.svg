@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 752 482" width="752" height="482" role="img" aria-label="Claude Code">
+<style>text{font:15px ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;white-space:pre}</style>
+<rect x=".5" y=".5" width="751" height="481" rx="12" fill="#15171c" stroke="#2c313c"/>
+<circle cx="22" cy="21" r="5.5" fill="#ff5f57"/>
+<circle cx="40" cy="21" r="5.5" fill="#febc2e"/>
+<circle cx="58" cy="21" r="5.5" fill="#28c840"/>
+<text x="376.0" y="26" text-anchor="middle" fill="#8b93a3" style="font-size:13px">Claude Code</text>
+<text x="24.0" y="60" fill="#8b93a3" textLength="668.2" lengthAdjust="spacingAndGlyphs">──────────────────────────────────────────────────────────────────────────</text>
+<text x="24.0" y="83" fill="#d6dbe4" textLength="9.0" lengthAdjust="spacingAndGlyphs">&gt;</text>
+<text x="42.1" y="83" fill="#8b93a3" textLength="279.9" lengthAdjust="spacingAndGlyphs">fix the login form and check it</text>
+<text x="24.0" y="106" fill="#8b93a3" textLength="668.2" lengthAdjust="spacingAndGlyphs">──────────────────────────────────────────────────────────────────────────</text>
+<g transform="translate(24.0 130.0) scale(0.0172 -0.0172)"><path fill="#f8fafc" d="M212 350 215 356 212 361V411L215 414V838L212 840L215 843V871L319 875L336 869H349L388 853L399 845L420 821L434 791L437 777V558L216 349ZM989 -19H823L819 -15V339L822 342L819 345L816 381L810 395L781 426L834 413L873 390L923 349L990 281Z"/><path fill="#07ab94" d="M210 -10 212 1V50H316L261 -6L228 -25H214Z"/><path fill="#02ae96" d="M212 125H392L310 44H212Z"/><path fill="#02b299" d="M212 200H463L448 181L386 119H212Z"/><path fill="#03ba9d" d="M212 237 210 239 215 267 219 275H538L525 262L470 209L458 194H212Z"/><path fill="#0ec39b" d="M226 289 291 350H610L533 269H216ZM989 282 923 349 921 350H989Z"/><path fill="#3dce6d" d="M370 425H723L696 418L673 407L643 385L604 344H284ZM989 344H927L923 349L884 382L834 413L787 425H990Z"/><path fill="#63da4a" d="M450 501H990V419H809L784 426H726L701 419H364Z"/><path fill="#82e53a" d="M480 529 533 576H945L985 533L990 525V495H443Z"/><path fill="#94ef31" d="M549 590 618 629 673 645 709 648 712 651 787 648 837 637 895 612 942 579 951 570H526Z"/></g>
+<text x="51.1" y="129" fill="#5fd7ff" font-weight="700" textLength="108.4" lengthAdjust="spacingAndGlyphs">Hasznoserver</text>
+<text x="168.5" y="129" fill="#8b93a3" textLength="9.0" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="186.5" y="129" fill="#d6dbe4" textLength="189.6" lengthAdjust="spacingAndGlyphs">2 running · 5 waiting</text>
+<text x="24.0" y="152" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="152" fill="#4ade80" textLength="9.0" lengthAdjust="spacingAndGlyphs">●</text>
+<text x="69.1" y="152" fill="#8b93a3" textLength="72.2" lengthAdjust="spacingAndGlyphs">7c1e09ab</text>
+<text x="159.4" y="152" fill="#d6dbe4" textLength="216.7" lengthAdjust="spacingAndGlyphs">typecheck + 6 test files</text>
+<text x="394.2" y="152" fill="#4ade80" textLength="63.2" lengthAdjust="spacingAndGlyphs">running</text>
+<text x="466.5" y="152" fill="#8b93a3" textLength="36.1" lengthAdjust="spacingAndGlyphs">· 3m</text>
+<text x="24.0" y="175" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="175" fill="#4ade80" textLength="9.0" lengthAdjust="spacingAndGlyphs">●</text>
+<text x="69.1" y="175" fill="#8b93a3" textLength="72.2" lengthAdjust="spacingAndGlyphs">e41f7d20</text>
+<text x="159.4" y="175" fill="#d6dbe4" textLength="99.3" lengthAdjust="spacingAndGlyphs">1 test file</text>
+<text x="394.2" y="175" fill="#4ade80" textLength="63.2" lengthAdjust="spacingAndGlyphs">running</text>
+<text x="466.5" y="175" fill="#8b93a3" textLength="45.1" lengthAdjust="spacingAndGlyphs">· 40s</text>
+<text x="24.0" y="198" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="198" fill="#fbbf24" textLength="9.0" lengthAdjust="spacingAndGlyphs">◯</text>
+<text x="69.1" y="198" fill="#8b93a3" textLength="72.2" lengthAdjust="spacingAndGlyphs">0b52c6f8</text>
+<text x="159.4" y="198" fill="#ffffff" font-weight="700" textLength="45.1" lengthAdjust="spacingAndGlyphs">build</text>
+<text x="394.2" y="198" fill="#fbbf24" textLength="90.3" lengthAdjust="spacingAndGlyphs">#1 in line</text>
+<text x="493.6" y="198" fill="#8b93a3" textLength="36.1" lengthAdjust="spacingAndGlyphs">· 2m</text>
+<text x="538.7" y="198" fill="#5fd7ff" font-weight="700" textLength="63.2" lengthAdjust="spacingAndGlyphs">· yours</text>
+<text x="24.0" y="221" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="221" fill="#fbbf24" textLength="9.0" lengthAdjust="spacingAndGlyphs">◯</text>
+<text x="69.1" y="221" fill="#8b93a3" textLength="72.2" lengthAdjust="spacingAndGlyphs">91d3a5ee</text>
+<text x="159.4" y="221" fill="#d6dbe4" textLength="117.4" lengthAdjust="spacingAndGlyphs">tests + build</text>
+<text x="394.2" y="221" fill="#fbbf24" textLength="90.3" lengthAdjust="spacingAndGlyphs">#2 in line</text>
+<text x="493.6" y="221" fill="#8b93a3" textLength="36.1" lengthAdjust="spacingAndGlyphs">· 4m</text>
+<text x="24.0" y="244" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="244" fill="#fbbf24" textLength="9.0" lengthAdjust="spacingAndGlyphs">◯</text>
+<text x="69.1" y="244" fill="#8b93a3" textLength="72.2" lengthAdjust="spacingAndGlyphs">c80f4417</text>
+<text x="159.4" y="244" fill="#d6dbe4" textLength="81.3" lengthAdjust="spacingAndGlyphs">typecheck</text>
+<text x="394.2" y="244" fill="#fbbf24" textLength="90.3" lengthAdjust="spacingAndGlyphs">#3 in line</text>
+<text x="493.6" y="244" fill="#8b93a3" textLength="36.1" lengthAdjust="spacingAndGlyphs">· 6m</text>
+<text x="24.0" y="267" fill="#8b93a3" textLength="90.3" lengthAdjust="spacingAndGlyphs">└─ +2 more</text>
+<g transform="translate(24.0 291.0) scale(0.0172 -0.0172)"><path fill="#f43f8e" d="M1034 794 776 87 667 427 327 536Z"/><path fill="#ba50de" d="M473 773 310 326 241 541 26 610Z"/><path fill="#8873f5" d="M863 263 700 -184 631 31 416 100Z"/><path fill="#22d3ee" d="M382 272 263 -56 212 102 54 153Z"/></g>
+<text x="51.1" y="290" fill="#d787ff" font-weight="700" textLength="81.3" lengthAdjust="spacingAndGlyphs">FCC swarm</text>
+<text x="141.4" y="290" fill="#8b93a3" textLength="270.9" lengthAdjust="spacingAndGlyphs">· 3 running · 2 free, 1 Claude</text>
+<text x="24.0" y="313" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="313" fill="#d6dbe4" textLength="9.0" lengthAdjust="spacingAndGlyphs">◯</text>
+<text x="69.1" y="313" fill="#ffffff" font-weight="700" textLength="108.4" lengthAdjust="spacingAndGlyphs">find-retries</text>
+<text x="204.6" y="313" fill="#d6dbe4" textLength="108.4" lengthAdjust="spacingAndGlyphs">gpt-oss-120b</text>
+<text x="385.2" y="313" fill="#d6dbe4" textLength="27.1" lengthAdjust="spacingAndGlyphs">⚙ 7</text>
+<text x="439.4" y="313" fill="#fbbf24" textLength="54.2" lengthAdjust="spacingAndGlyphs">1m 12s</text>
+<text x="24.0" y="336" fill="#8b93a3" textLength="9.0" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.2" y="336" fill="#4ade80" textLength="9.0" lengthAdjust="spacingAndGlyphs">✓</text>
+<text x="87.2" y="336" fill="#8b93a3" textLength="153.5" lengthAdjust="spacingAndGlyphs">read src/retry.ts</text>
+<text x="24.0" y="359" fill="#8b93a3" textLength="9.0" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.2" y="359" fill="#5fd7ff" font-weight="700" textLength="207.7" lengthAdjust="spacingAndGlyphs">▸ searching for backoff</text>
+<text x="294.9" y="359" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">4s</text>
+<text x="24.0" y="382" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">├─</text>
+<text x="51.1" y="382" fill="#d6dbe4" textLength="9.0" lengthAdjust="spacingAndGlyphs">◯</text>
+<text x="69.1" y="382" fill="#ffffff" font-weight="700" textLength="90.3" lengthAdjust="spacingAndGlyphs">docs-links</text>
+<text x="204.6" y="382" fill="#d6dbe4" textLength="144.5" lengthAdjust="spacingAndGlyphs">nemotron-3-super</text>
+<text x="385.2" y="382" fill="#d6dbe4" textLength="27.1" lengthAdjust="spacingAndGlyphs">⚙ 3</text>
+<text x="439.4" y="382" fill="#fbbf24" textLength="27.1" lengthAdjust="spacingAndGlyphs">38s</text>
+<text x="24.0" y="405" fill="#8b93a3" textLength="9.0" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.2" y="405" fill="#5fd7ff" font-weight="700" textLength="162.5" lengthAdjust="spacingAndGlyphs">▸ read docs/api.md</text>
+<text x="249.8" y="405" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">2s</text>
+<text x="24.0" y="428" fill="#8b93a3" textLength="18.1" lengthAdjust="spacingAndGlyphs">└─</text>
+<text x="51.1" y="428" fill="#d97757" textLength="9.0" lengthAdjust="spacingAndGlyphs">✻</text>
+<text x="69.1" y="428" fill="#ffffff" font-weight="700" textLength="81.3" lengthAdjust="spacingAndGlyphs">fix-login</text>
+<text x="204.6" y="428" fill="#d97757" textLength="54.2" lengthAdjust="spacingAndGlyphs">Claude</text>
+<text x="385.2" y="428" fill="#d6dbe4" textLength="36.1" lengthAdjust="spacingAndGlyphs">⚙ 12</text>
+<text x="439.4" y="428" fill="#fbbf24" textLength="54.2" lengthAdjust="spacingAndGlyphs">2m 40s</text>
+<text x="69.2" y="451" fill="#5fd7ff" font-weight="700" textLength="289.0" lengthAdjust="spacingAndGlyphs">▸ hasznoserver check &quot;pnpm test&quot;</text>
+<text x="376.2" y="451" fill="#8b93a3" textLength="27.1" lengthAdjust="spacingAndGlyphs">51s</text>
+</svg>
