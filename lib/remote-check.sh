@@ -56,7 +56,9 @@ branch=$(git -C "$root" symbolic-ref -q --short HEAD) # none on a detached head
 # The time goes unquoted into the remote command: digits only, and no signature text (log.showSignature) with it.
 committed=$(git -C "$root" log -1 --no-show-signature --format=%ct HEAD)
 [[ $committed =~ ^[0-9]+$ ]] || branch=
-[ -z "$branch" ] || branch="REMOTE_CHECK_BRANCH=$(printf %s "$branch" | base64 -w0) REMOTE_CHECK_COMMITTED=$committed "
+# With the project's address: several projects may share a server, and their branches have the same names.
+project=$(git -C "$root" remote get-url origin 2>/dev/null || git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+[ -z "$branch" ] || branch="REMOTE_CHECK_BRANCH=$(printf '%s %s' "$project" "$branch" | sha256sum | cut -c1-64) REMOTE_CHECK_COMMITTED=$committed "
 if [ "${REMOTE_CHECK_NOWAIT:-}" = 1 ]; then
   nowait='REMOTE_CHECK_NOWAIT=1 '
   # With what is asked for: a saved result is given also when both places are taken.

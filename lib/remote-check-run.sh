@@ -62,7 +62,7 @@ reuse() {
   exit 0
 }
 
-# The line of tickets. A ticket's lines: pid, key (db, head, command), branch (base64), commit time, head dir, key of db
+# The line of tickets. A ticket's lines: pid, key (db, head, command), branch (hash), commit time, head dir, key of db
 # and command alone, why it went ahead (ready, small or empty). Its owner holds a flock on it (fd 3) while the client is attached; <ticket>.busy means the owner
 # still waits for another check of the same head. gate/queue/.lock guards every change of the line.
 owned() {
