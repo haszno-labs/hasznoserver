@@ -24,5 +24,5 @@ ok 'a long line: the first three, the own one and a count' "$(show "{\"running\"
 └─ +1 more"
 printf broken > "$tmp/run/hasznoserver/status.json"; ok 'a broken state is silent' "$(node "$hud" < /dev/null 2>&1)" ''
 touch -d '-5 minutes' "$tmp/run/hasznoserver/status.json"; ok 'an old state is not shown' "$(node "$hud" < /dev/null 2>&1)" ''
-rm -r "$tmp/run/hasznoserver"; HASZNOSERVER_SSH=nobody@127.0.0.1:1 node "$hud" --refresh; ok 'a failure is noted, so that it is not tried again at once' "$(ls "$tmp/run/hasznoserver" | grep -c 'failed$')" 1
+rm -r "$tmp/run/hasznoserver"; HASZNOSERVER_SSH=nobody@127.0.0.1:1 node "$hud" --refresh; ok 'a failure is noted, so that it is not tried again at once' "$(ls "$tmp/run/hasznoserver" | grep -c '^status-.*failed$')" 1
 exit $fail
