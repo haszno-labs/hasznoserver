@@ -1,0 +1,29 @@
+name: test
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test/${{ matrix.part }}.test.sh
+  # The README's own steps on a fresh machine, which is its own server over ssh.
+  fresh-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          sudo useradd -m -s /bin/bash checks
+          sudo ln -s "$(command -v node)" /usr/local/bin/node 2>/dev/null || true
+          mkdir -p ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          sudo install -d -m 700 -o checks -g checks /home/checks/.ssh
+          sudo install -m 600 -o checks -g checks ~/.ssh/id_ed25519.pub /home/checks/.ssh/authorized_keys
+          sudo systemctl start ssh
+          ssh-keyscan localhost >> ~/.ssh/known_hosts 2>/dev/null
+      - run: bash test/fresh-server.sh checks@localhost

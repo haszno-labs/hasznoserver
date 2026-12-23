@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# hasznoserver setup user@host | check [--db] [--ready] "<command>" | status [--json]
+set -uo pipefail
+lib=$(cd "$(dirname "$(readlink -f "$0")")/../lib" && pwd)
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host
+usage() {
+  cat <<'U'
+hasznoserver setup user@host            prepare the server and remember it
+hasznoserver check "pnpm run build"     run a command there on the committed head
+hasznoserver check --db "pnpm test"     the same with a throwaway Postgres
+hasznoserver status [--json]            what runs and what waits
+U
+}
+case ${1:-} in
+  setup)
+    host=${2:-}; [[ $host =~ ^[A-Za-z0-9._@:-]+$ && $host != -* ]] || { usage >&2; exit 2; }
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" 'bash -s' < "$lib/setup-server.sh" || { echo "setup: the server is not ready yet, see above" >&2; exit 1; }
+    mkdir -p "${conf%/*}" && printf '%s\n' "$host" > "$conf" && echo "Saved: $host" ;;
+  check) shift; exec "$lib/remote-check.sh" "$@" ;;
+  status)
+    json=$("$lib/status.sh") || exit
+    if [ "${2:-}" = --json ]; then printf '%s\n' "$json"; exit; fi
+    printf '%s' "$json" | node -e '
+      const s = JSON.parse(require("fs").readFileSync(0, "utf8"))
+      const time = (n) => n < 60 ? n + " s" : Math.floor(n / 60) + " min"
+      const row = (mark) => (r, i) => console.log(`${mark || i + 1 + "."} ${r.head}  ${r.command}  (${time(r.seconds)})`)
+      if (!s.running.length && !s.waiting.length) console.log("Nothing runs and nothing waits.")
+      if (s.running.length) { console.log("Running:"); s.running.forEach(row("*")) }
+      if (s.waiting.length) { console.log("Waiting:"); s.waiting.forEach(row("")) }' ;;
+  *) usage; [ "${1:-}" = help ] || [ "${1:-}" = --help ] || exit 2 ;;
+esac
