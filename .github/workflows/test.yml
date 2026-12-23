@@ -5,7 +5,7 @@ jobs:
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results] } }
+    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results, hud] } }
     steps:
       - uses: actions/checkout@v4
       - run: bash test/${{ matrix.part }}.test.sh
@@ -26,4 +26,5 @@ jobs:
           sudo install -m 600 -o checks -g checks ~/.ssh/id_ed25519.pub /home/checks/.ssh/authorized_keys
           sudo systemctl start ssh
           ssh-keyscan localhost >> ~/.ssh/known_hosts 2>/dev/null
+          ssh checks@localhost 'echo "runtime=$XDG_RUNTIME_DIR"; id -u; ls -la /run/user; systemctl --user is-system-running; systemd-run --user --scope true; loginctl list-sessions' || true
       - run: bash test/fresh-server.sh checks@localhost

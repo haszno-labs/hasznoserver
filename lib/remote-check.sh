@@ -20,22 +20,22 @@ ready=; [ "${REMOTE_CHECK_READY:-}" = 1 ] && ready=1
 args=(); for arg; do if [ "$arg" = --ready ]; then ready=1; else args+=("$arg"); fi; done; set -- "${args[@]}"
 
 db=0; [ "${1:-}" = --db ] && { db=1; shift; }
-[ $# -eq 1 ] || { sed -n '2,17p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,16p' "$0"; exit 2; }
 cmd=$1
 root=$(git rev-parse --show-toplevel) || exit 2
 [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || { echo "remote-check: commit first, only the committed head is checked" >&2; exit 2; }
 head=$(git -C "$root" rev-parse --short=12 HEAD)
 gate=${HASZNOSERVER_GATE:-pnpm gate}
-gate_re="$gate(\$|[^[:alnum:]_:-])"
+after='($|[^[:alnum:]_:-])'
 if [ -n "$ready" ]; then
   why=
-  if [[ ! $cmd =~ $gate_re ]]; then why="the command has no \"$gate\""
+  if [[ ! $cmd =~ "$gate"$after ]]; then why="the command has no \"$gate\""
   else
     GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$root" fetch --quiet origin main > /dev/null 2>&1 # offline: the local ref
     git -C "$root" merge-base --is-ancestor origin/main HEAD 2>/dev/null || why='the head does not contain the current origin/main'
   fi
   [ -z "$why" ] || { ready=; echo "remote-check: --ready ignored, $why: normal place in line" >&2; }
-elif [[ $cmd =~ $gate_re ]]; then
+elif [[ $cmd =~ "$gate"$after ]]; then
   echo "remote-check: while developing check only the touched tests; use --ready for the full gate of a head that is going to be merged" >&2
 fi
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host

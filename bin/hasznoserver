@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hasznoserver setup user@host | check [--db] [--ready] "<command>" | status [--json]
+# hasznoserver setup user@host | check [--db] [--ready] "<command>" | status [--json] | hud
 set -uo pipefail
 lib=$(cd "$(dirname "$(readlink -f "$0")")/../lib" && pwd)
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host
@@ -9,11 +9,12 @@ hasznoserver setup user@host            prepare the server and remember it
 hasznoserver check "pnpm run build"     run a command there on the committed head
 hasznoserver check --db "pnpm test"     the same with a throwaway Postgres
 hasznoserver status [--json]            what runs and what waits
+hasznoserver hud                        the same as a few coloured lines, for a status line
 U
 }
 case ${1:-} in
   setup)
-    host=${2:-}; [[ $host =~ ^[A-Za-z0-9._@:-]+$ && $host != -* ]] || { usage >&2; exit 2; }
+    host=${2:-}; [[ $host =~ ^[A-Za-z0-9._@-]+$ && $host != -* ]] || { usage >&2; echo 'Another port or a jump host goes into ~/.ssh/config.' >&2; exit 2; }
     ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" 'bash -s' < "$lib/setup-server.sh" || { echo "setup: the server is not ready yet, see above" >&2; exit 1; }
     mkdir -p "${conf%/*}" && printf '%s\n' "$host" > "$conf" && echo "Saved: $host" ;;
   check) shift; exec "$lib/remote-check.sh" "$@" ;;
@@ -27,5 +28,6 @@ case ${1:-} in
       if (!s.running.length && !s.waiting.length) console.log("Nothing runs and nothing waits.")
       if (s.running.length) { console.log("Running:"); s.running.forEach(row("*")) }
       if (s.waiting.length) { console.log("Waiting:"); s.waiting.forEach(row("")) }' ;;
+  hud) exec node "$lib/hud.mjs" ;;
   *) usage; [ "${1:-}" = help ] || [ "${1:-}" = --help ] || exit 2 ;;
 esac

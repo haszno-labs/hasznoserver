@@ -23,6 +23,8 @@ for c in node npm npx; do
   at=$(find_command $c); if [ -n "$at" ]; then ln -sfn "$(readlink -f "$at")" ~/gate/bin/$c; else no "missing: $c (install Node 20 or newer first)"; fi
 done
 [ "$bad" = 0 ] || exit 1
+case $(readlink -f ~/gate/bin/node) in */snap*) no 'node from snap leaves the memory limit of a check: install it another way (nodesource, nvm)'; exit 1 ;; esac
+[ "$(node -p 'parseInt(process.versions.node)')" -ge 20 ] || { no "node $(node -v) is too old, 20 or newer is needed; then remove ~/gate/bin/node and run this again"; exit 1; }
 ok "node $(node -v)"
 if ! command -v pnpm > /dev/null; then
   npm install --silent --no-audit --no-fund --prefix ~/gate/tools pnpm@10 > /dev/null && ln -sfn ../tools/node_modules/.bin/pnpm ~/gate/bin/pnpm
@@ -32,15 +34,15 @@ command -v pnpm > /dev/null && ok "pnpm $(cd ~/gate && pnpm -v)" || no 'pnpm cou
 case $(uname -m) in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) arch= ;; esac
 native=~/gate/pgsql/package/native
 if [ ! -x $native/bin/postgres ] && [ -n "$arch" ]; then
-  tmp=$(mktemp -d ~/gate/tools/pg.XXXXXX)
+  tmp=$(mktemp -d ~/gate/tools/pg.XXXXXX) || exit 1
   ( cd "$tmp" && npm pack --silent "@embedded-postgres/linux-$arch@$PG" > /dev/null && tar -xzf ./*.tgz \
     && cd package && node scripts/hydrate-symlinks.js > /dev/null ) && mkdir -p ~/gate/pgsql && mv "$tmp/package" ~/gate/pgsql/package
   rm -rf "$tmp"
 fi
-if LD_LIBRARY_PATH=$native/lib $native/bin/postgres --version > /dev/null 2>&1; then ok 'Postgres 16 for --db'; else no 'Postgres for --db does not start; checks without --db work'; fi
+if LD_LIBRARY_PATH=$native/lib $native/bin/postgres --version > /dev/null 2>&1; then ok 'Postgres 16 for --db'; else note 'Postgres for --db does not start; checks without --db work'; fi
 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-if systemd-run --user --scope -q -p MemoryMax=1G true 2>/dev/null; then ok 'memory limit for a check (systemd user session)'; else no 'systemd-run --user does not work: log in over ssh as this user, not with su or sudo'; fi
+if why=$(systemd-run --user --scope -q -p MemoryMax=1G true 2>&1); then ok 'memory limit for a check (systemd user session)'; else no "systemd-run --user does not work: $why"; fi
 [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || note "for timers and services of this user that run without a login: sudo loginctl enable-linger $(id -un)"
 mem=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo); disk=$(df --output=avail -BG ~/gate | tail -1 | tr -dc 0-9)
 [ "$mem" -ge 7 ] && ok "$mem GB memory" || note "$mem GB memory: a check may use up to 6 GB"
