@@ -383,7 +383,7 @@ if [ "${1:-}" != --locked ]; then
   line=turn; [ "${REMOTE_CHECK_PRIORITY:-}" = 1 ] && line=priority
   # Not passed on to the command.
   ready=; [ "${REMOTE_CHECK_READY:-}" = 1 ] && ready=1; unset REMOTE_CHECK_READY
-  export PATH=$HOME/gate/bin:$HOME/.local/bin:$PATH XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  export PATH=$HOME/gate/bin:$HOME/.local/bin:$PATH XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
   key=$(key_of "$(sha256sum < "$0" | cut -d' ' -f1)" "$@")
   reuse
   cap=6G own=

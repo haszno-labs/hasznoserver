@@ -41,7 +41,7 @@ if [ ! -x $native/bin/postgres ] && [ -n "$arch" ]; then
 fi
 if LD_LIBRARY_PATH=$native/lib $native/bin/postgres --version > /dev/null 2>&1; then ok 'Postgres 16 for --db'; else note 'Postgres for --db does not start; checks without --db work'; fi
 
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
 if why=$(systemd-run --user --scope -q -p MemoryMax=1G true 2>&1); then ok 'memory limit for a check (systemd user session)'; else no "systemd-run --user does not work: $why"; fi
 [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || note "for timers and services of this user that run without a login: sudo loginctl enable-linger $(id -un)"
 mem=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo); disk=$(df --output=avail -BG ~/gate | tail -1 | tr -dc 0-9)
