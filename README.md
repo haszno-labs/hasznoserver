@@ -1,59 +1,88 @@
+<div align="center">
+
+<img src="assets/logo.svg" alt="" width="72">
+
 # hasznoserver
 
-**Magyar** | [English](README.en.md)
+**Your spare Linux machine runs the builds and tests. Your own machine stays fast.**
 
-Egy otthoni vagy irodai Linux-gépből olyan szervert csinál, amely a nehéz munkát (típusellenőrzés, build, tesztek)
-elvégzi a fejlesztői géped helyett. A [Haszno](https://haszno.com) fejlesztésénél mi is ezt használjuk.
+<img src="assets/gb.svg" alt="🇬🇧"> **English** &nbsp;·&nbsp; <a href="README.hu.md"><img src="assets/hu.svg" alt="🇭🇺"> Magyar</a>
 
-## Miért van
+[![test](https://github.com/haszno-labs/hasznoserver/actions/workflows/test.yml/badge.svg)](https://github.com/haszno-labs/hasznoserver/actions/workflows/test.yml)
 
-Több AI-ügynök dolgozik egyszerre ugyanazon a gépen, és mindegyik buildel meg tesztel. Pár ilyen egymás mellett
-elfogyasztja a memóriát, a gép befagy, a böngésző és a szerkesztő leáll. Felhőben futtatni ugyanezt percre fizetsz.
+<img src="assets/how-en.svg" alt="Your machine sends commits over SSH; the server runs them in a line and sends back the output" width="860">
 
-Egy félretett gép 16 GB memóriával erre elég. Ez a csomag ennyit ad hozzá:
+</div>
 
-- **Sor.** Bárhány munkamenet kérhet ellenőrzést, egyszerre legfeljebb kettő fut, a második csak ha van elég memória.
-- **Csak a commitolt kód megy át**, és abból is csak az, ami a szerveren még nincs meg. A `.env` fájlod nem.
-- **Kicsi előre.** Pár tesztfájl vagy egy típusellenőrzés nem vár a hosszú buildek mögött.
-- **Nincs kétszer ugyanaz.** Ha ugyanaz a commit ugyanazzal a paranccsal egy napon belül átment, az eredményt kapod vissza.
-- **Új commit leváltja a régit.** Ugyanannak az ágnak a régebbi ellenőrzése leáll, és a következő indul.
-- **Ami elakad, leáll.** Öt perc haladás nélkül vagy 90 perc összesen: vége, jön a következő.
-- **Eldobható Postgres** a teszteknek (`--db`), a memóriában, minden futáshoz új.
+Turns a Linux machine at home or in the office into a server that does the heavy work (type checks, builds, tests)
+instead of your development machine. We use it ourselves to build [Haszno](https://haszno.com).
 
-## Ami kell
+## Why it exists
 
-- **Szerver:** Linux systemd-vel (Ubuntun próbálva), Node 20 vagy újabb, git, legalább 8 GB memória (16 ajánlott),
-  25 GB szabad hely.
-- **A te géped:** Linux, bash, git, Node, ssh. (macOS-en nem próbáltuk.)
-- **A projekt:** git, `pnpm-lock.yaml` vagy `package-lock.json`. Más projektnél a függőségeket a parancsod telepítse.
+Several AI agents work on one machine at the same time, and each of them builds and tests. A few of those side by side
+use up the memory, the machine freezes, and the browser and the editor get killed. In the cloud you pay for it by the minute.
 
-## Beállítás
+A spare machine with 16 GB of memory is enough. This package adds:
 
-**1. Külön felhasználó a szerveren**, `sudo` jog nélkül:
+- **A line.** Any number of sessions can ask for a check. At most two run at a time, the second only with
+  enough memory free; one small script test (`node --test …`, `bash ….test.sh`) may run beside them.
+- **Only committed code is sent**, and only the part the server does not have yet. Your `.env` is not.
+- **Small ones first.** A few test files (`pnpm exec vitest run <files>`) or a type check (`pnpm typecheck`,
+  `pnpm exec tsc --noEmit`) go ahead of long builds that are still waiting.
+- **Never the same twice.** When the same commit passed the same command within a day, you get that result back
+  (for one command, or several joined with `&&`).
+- **A new commit replaces the old one.** The older check of the same branch ends and the next one starts.
+- **What hangs is stopped.** Five minutes without progress, or 90 minutes in all.
+- **A throwaway Postgres** for tests (`--db`), in memory, new for every run.
+
+## What you need
+
+- **Server:** Linux with systemd (tested on Ubuntu 24.04), an SSH server (`sudo apt install openssh-server git`), Node 20
+  or newer, at least 8 GB of memory (16 recommended), 25 GB of free disk. Ubuntu's own `nodejs` package can be too old: take
+  it from [nodesource](https://github.com/nodesource/distributions), not from snap.
+- **Your machine:** Linux, bash, git, Node, ssh. (Not tested on macOS.)
+- **The project:** git, with `pnpm-lock.yaml` or `package-lock.json`. In other projects your command installs the dependencies.
+
+## Setup
+
+**1. A separate user on the server**, without `sudo`:
 
 ```bash
 sudo adduser --disabled-password checks
 ```
 
-**2. SSH-kulcs.** A géped nyilvános kulcsát (`~/.ssh/id_ed25519.pub`) tedd a szerveren a
-`/home/checks/.ssh/authorized_keys` fájlba, majd lépj be egyszer kézzel, hogy a gép ujjlenyomatát elfogadd:
-`ssh checks@szerver`. Ha a szerver nem ugyanazon a hálózaton van, egy magánhálózat (például Tailscale) kell hozzá:
-az SSH-t ne nyisd ki az internet felé.
+**2. An SSH key.** On your own machine (the first line only if you have no `~/.ssh/id_ed25519.pub` yet):
 
-**3. A csomag a saját gépedre:**
+```bash
+ssh-keygen -t ed25519
+scp ~/.ssh/id_ed25519.pub you@server:/tmp/checks.pub
+```
+
+On the server, with your own user:
+
+```bash
+sudo install -d -m 700 -o checks -g checks /home/checks/.ssh
+sudo install -m 600 -o checks -g checks /tmp/checks.pub /home/checks/.ssh/authorized_keys
+```
+
+Then log in once by hand (`ssh checks@server`), accept the server's fingerprint, and leave with `exit`. A key with a passphrase has to be in
+`ssh-agent`. Another port or a jump host goes into `~/.ssh/config`. If the server is on another network, use a private
+network such as Tailscale. Do not open SSH to the internet, and turn off password logins.
+
+**3. The package on your own machine:**
 
 ```bash
 git clone https://github.com/haszno-labs/hasznoserver ~/hasznoserver
 mkdir -p ~/.local/bin && ln -s ~/hasznoserver/bin/hasznoserver ~/.local/bin/hasznoserver
-hasznoserver setup checks@szerver
+hasznoserver setup checks@server
 ```
 
-A `setup` megnézi, mi hiányzik, a szerveren a `~/gate` mappába teszi a pnpm-et és a Postgrest, és megjegyzi a szervert.
-Rendszergazdai jogot nem kér, és újra is futtatható.
+`setup` looks for what is missing, puts pnpm and Postgres into `~/gate` on the server, and remembers the server. It needs
+no root rights and can be run again. If the command is not found, log in again: a new `~/.local/bin` is only then on the PATH.
 
-## Használat
+## Use
 
-A projekted mappájában, commit után:
+In your project's folder, after a commit:
 
 ```bash
 hasznoserver check "pnpm run build"
@@ -61,51 +90,107 @@ hasznoserver check --db "pnpm exec vitest run test/auth.test.ts"
 hasznoserver status
 ```
 
-A kilépési kód a parancsodé. A **96** azt jelenti, hogy nincs eredmény (a szerver nem elérhető, vagy újabb commit
-érkezett): ez nem hibás teszt.
+<img src="assets/check.svg" alt="A check from the terminal" width="720">
 
-AI-ügynöknek ennyi elég a `CLAUDE.md` vagy `AGENTS.md` fájlba:
+The exit code is your command's. **96** means there is no result, and the message says why: the server is not reachable, a
+newer commit came, the dependencies could not be installed, the check hung, or it ran out of memory.
+
+For an AI agent this is enough in `CLAUDE.md` or `AGENTS.md`:
 
 ```
-Build, teszt és típusellenőrzés nem fut ezen a gépen. Commitolj, aztán: hasznoserver check "<parancs>".
-A 96-os kilépési kód nem hiba, hanem hiányzó eredmény: kérd újra.
+Builds, tests and type checks do not run on this machine. Commit, then: hasznoserver check "<command>".
+Exit code 96 is no test result: read the message. Server not reachable: ask once more. Install failed, stopped or out of
+memory: fix the cause first. A newer commit came: do not repeat it.
 ```
 
-## Összekötés a Hasznóval
+## See it in Claude Code
 
-A sor a Haszno nélkül is működik, fiók nem kell hozzá. Ha van Haszno-boltod, ugyanezen a mindig bekapcsolt gépen egy
-ügynök vagy egy szkript a boltodat is figyelheti.
+`hasznoserver hud` prints the same state as a few coloured lines, and marks the check of the commit you are on. In
+`~/.claude/settings.json`:
 
-1. Készíts **olvasási** kulcsot: [haszno.com → API-kulcsok](https://haszno.com/app/api-kulcsok).
-2. Ehhez ne a `checks` felhasználót használd, hanem egy másikat. Amit ellenőrzésre küldesz, az a `checks` nevében fut,
-   és elolvashatná a kulcsot.
-3. A másik felhasználóval, ha Claude Code van a gépen:
+```json
+{ "statusLine": { "type": "command", "command": "~/.local/bin/hasznoserver hud", "refreshInterval": 10 } }
+```
+
+It asks the server at most every 10 seconds for all sessions together, never makes the status line wait, and prints
+nothing when the server is idle or not reachable.
+
+### Together with FreeSwarm
+
+[FreeSwarm](https://github.com/opencue/freeswarm) runs small tasks on free models side by side, and has a status line of its
+own. The two belong together: many workers edit on your machine, one line on the server checks their commits.
+
+<img src="assets/hud-freeswarm.svg" alt="Claude Code status line: the server's line, and the FreeSwarm workers under it" width="720">
+
+Save this as `~/.local/bin/statusline`, make it executable (`chmod +x`), and name it as the `command` above:
+
+```bash
+#!/usr/bin/env bash
+input=$(cat)
+~/.local/bin/hasznoserver hud <<< "$input"
+~/.local/bin/claude-fcc-hud <<< "$input"
+```
+
+**The logos** need a font, and a terminal that can give it single characters. In [kitty](https://sw.kovidgoyal.net/kitty/)
+copy `assets/HasznoserverMarks.ttf` to `~/.local/share/fonts`, add the line below to `kitty.conf`, and put
+`HASZNOSERVER_LOGO=1` in front of `~/.local/bin/hasznoserver hud`. Then restart kitty. Without the font you see plain characters.
+
+```
+symbol_map U+1F9FF,U+1F41D Hasznoserver Marks
+```
+
+## Options
+
+| | |
+| --- | --- |
+| `--db` | a throwaway Postgres; its address is in `DATABASE_URL` and `TEST_DATABASE_ADMIN_URL` |
+| `--ready` | for the last check before a merge: goes ahead in line, if the branch contains the newest `origin/main` |
+| `HASZNOSERVER_SSH` | the server for this one command, instead of the saved one |
+| `HASZNOSERVER_GATE` | the full check of your project, `pnpm gate` by default; `--ready` counts only with this command |
+| `REMOTE_CHECK_FRESH=1` | run again although the same commit has passed |
+
+Not handled: shallow clones (run `git fetch --unshallow` first), submodules, and Git LFS files.
+
+## Connect it to Haszno
+
+The line works without Haszno and needs no account. If you have a Haszno shop, an agent or a script on the same always-on
+machine can watch your shop too.
+
+1. Make a **read** token: [haszno.com → API keys](https://haszno.com/app/api-kulcsok).
+2. Do not use the `checks` user for this, but another one. Whatever you send for a check runs as `checks` and could read the token.
+3. As that other user, with Claude Code on the machine:
 
 ```bash
 claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 ```
 
-Utána kérdezhetsz tőle például piaci árakat, kulcsszavakat vagy a boltod termékeit. Parancssorból a
-[haszno-cli](https://github.com/haszno-labs/haszno-cli) tudja ugyanezt, például az új rendelések figyelését:
-`haszno orders watch --json`. Minden eszköz leírása: [haszno-mcp](https://github.com/haszno-labs/haszno-mcp).
+The token stays in that user's Claude settings and shell history: use a read token, and delete it on the site when you
+no longer need it.
 
-## Biztonság
+Then ask it for market prices, keywords or your shop's products. From the command line
+[haszno-cli](https://github.com/haszno-labs/haszno-cli) does the same, for example watching new orders:
+`haszno orders watch --json`. All tools are described in [haszno-mcp](https://github.com/haszno-labs/haszno-mcp).
 
-- A szerver **lefuttatja, amit küldesz neki**, a függőségek telepítő szkriptjeivel együtt. Idegen ágát vagy pull
-  requestjét csak azután küldd be, hogy elolvastad.
-- A `checks` felhasználónak ne legyen `sudo` joga, és ne legyen nála semmilyen kulcs vagy jelszó.
-- A commitolt fájlok és az ellenőrzések kimenete legfeljebb néhány napig, a git-objektumok pár hétig a szerveren
-  maradnak a `~/gate` mappában.
+## Security
 
-## Hogyan működik
+- The server **runs what you send it**, including install scripts of dependencies. Read a stranger's branch or pull
+  request before you send it.
+- **One server is one circle of trust.** Every project runs as the same user, so a harmful dependency of one can read the
+  others' code, change stored results, and reach your home network. For work you trust less, use another user or machine.
+- Give the `checks` user no `sudo` rights, and keep no keys or passwords there.
+- The whole git history of the commit is sent, so also a password that a later commit removed. Files and output are deleted
+  after a few days; git objects that nothing needs any more in a weekly cleanup, once they are two weeks old. The
+  package store (`~/gate/pnpm-store`) is not emptied.
 
-A géped SSH-n átküldi a commitot egy közös tárolóba (`~/gate/repo.git`), és sorszámot kér. Amikor sorra kerül, a szerver
-kiírja a fájlokat, telepíti a függőségeket, és lefuttatja a parancsot 6 GB-os memóriakorláttal, alacsony elsőbbséggel.
-Nincs állandóan futó szolgáltatás és nincs nyitott port, csak SSH. A részletek a
-[`lib/remote-check-run.sh`](lib/remote-check-run.sh) megjegyzéseiben vannak.
+## How it works
 
-Eltávolítás: a szerveren töröld a `~/gate` mappát, a gépeden a `~/.config/hasznoserver` mappát és a `hasznoserver` linket.
+Your machine sends the commit over SSH into a shared repository (`~/gate/repo.git`) and takes a place in line. When its turn
+comes, the server writes the files, installs the dependencies and runs the command with a 6 GB memory cap and low priority.
+There is no daemon and no open port, only SSH. The details are in the comments of
+[`lib/remote-check-run.sh`](lib/remote-check-run.sh).
 
-## Licenc
+To remove it: delete `~/gate` on the server, and `~/.config/hasznoserver` and the `hasznoserver` link on your machine.
 
-MIT
+## License
+
+MIT. The Haszno name and logo are not part of it.

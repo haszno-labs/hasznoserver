@@ -62,7 +62,7 @@ reuse() {
   exit 0
 }
 
-# The line of tickets. A ticket's lines: pid, key (db, head, command), branch (base64), commit time, head dir, key of db
+# The line of tickets. A ticket's lines: pid, key (db, head, command), branch (hash), commit time, head dir, key of db
 # and command alone, why it went ahead (ready, small or empty). Its owner holds a flock on it (fd 3) while the client is attached; <ticket>.busy means the owner
 # still waits for another check of the same head. gate/queue/.lock guards every change of the line.
 owned() {
@@ -358,6 +358,10 @@ if [ "${1:-}" = --repo ]; then
     git init -q --bare "$repo" && git -C "$repo" config gc.packRefs false && touch "$repo/.set" || exit 1
   fi
   find "$repo/refs/checks" -type f -mmin +2880 -delete 2>/dev/null
+  # Once a week, in the background: what no ref has needed for two weeks is removed from the disk.
+  if [ -z "$(find "$repo/.swept" -mtime -7 2>/dev/null)" ]; then
+    touch "$repo/.swept"; nice -n 19 git -C "$repo" gc --quiet --prune=2.weeks.ago < /dev/null > /dev/null 2>&1 &
+  fi
   exit 0
 fi
 # --free [<script hash> <db> <head dir> <base64 command>]: a saved result needs no free place.
@@ -379,7 +383,7 @@ if [ "${1:-}" != --locked ]; then
   line=turn; [ "${REMOTE_CHECK_PRIORITY:-}" = 1 ] && line=priority
   # Not passed on to the command.
   ready=; [ "${REMOTE_CHECK_READY:-}" = 1 ] && ready=1; unset REMOTE_CHECK_READY
-  export PATH=$HOME/gate/bin:$HOME/.local/bin:$PATH
+  export PATH=$HOME/gate/bin:$HOME/.local/bin:$PATH XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
   key=$(key_of "$(sha256sum < "$0" | cut -d' ' -f1)" "$@")
   reuse
   cap=6G own=

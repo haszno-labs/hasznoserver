@@ -20,22 +20,22 @@ ready=; [ "${REMOTE_CHECK_READY:-}" = 1 ] && ready=1
 args=(); for arg; do if [ "$arg" = --ready ]; then ready=1; else args+=("$arg"); fi; done; set -- "${args[@]}"
 
 db=0; [ "${1:-}" = --db ] && { db=1; shift; }
-[ $# -eq 1 ] || { sed -n '2,17p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,16p' "$0"; exit 2; }
 cmd=$1
 root=$(git rev-parse --show-toplevel) || exit 2
 [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || { echo "remote-check: commit first, only the committed head is checked" >&2; exit 2; }
 head=$(git -C "$root" rev-parse --short=12 HEAD)
 gate=${HASZNOSERVER_GATE:-pnpm gate}
-gate_re="$gate(\$|[^[:alnum:]_:-])"
+after='($|[^[:alnum:]_:-])'
 if [ -n "$ready" ]; then
   why=
-  if [[ ! $cmd =~ $gate_re ]]; then why="the command has no \"$gate\""
+  if [[ ! $cmd =~ "$gate"$after ]]; then why="the command has no \"$gate\""
   else
     GIT_TERMINAL_PROMPT=0 timeout 30 git -C "$root" fetch --quiet origin main > /dev/null 2>&1 # offline: the local ref
     git -C "$root" merge-base --is-ancestor origin/main HEAD 2>/dev/null || why='the head does not contain the current origin/main'
   fi
   [ -z "$why" ] || { ready=; echo "remote-check: --ready ignored, $why: normal place in line" >&2; }
-elif [[ $cmd =~ $gate_re ]]; then
+elif [[ $cmd =~ "$gate"$after ]]; then
   echo "remote-check: while developing check only the touched tests; use --ready for the full gate of a head that is going to be merged" >&2
 fi
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host
@@ -56,7 +56,9 @@ branch=$(git -C "$root" symbolic-ref -q --short HEAD) # none on a detached head
 # The time goes unquoted into the remote command: digits only, and no signature text (log.showSignature) with it.
 committed=$(git -C "$root" log -1 --no-show-signature --format=%ct HEAD)
 [[ $committed =~ ^[0-9]+$ ]] || branch=
-[ -z "$branch" ] || branch="REMOTE_CHECK_BRANCH=$(printf %s "$branch" | base64 -w0) REMOTE_CHECK_COMMITTED=$committed "
+# With the project's address: several projects may share a server, and their branches have the same names.
+project=$(git -C "$root" remote get-url origin 2>/dev/null || git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+[ -z "$branch" ] || branch="REMOTE_CHECK_BRANCH=$(printf '%s %s' "$project" "$branch" | sha256sum | cut -c1-64) REMOTE_CHECK_COMMITTED=$committed "
 if [ "${REMOTE_CHECK_NOWAIT:-}" = 1 ]; then
   nowait='REMOTE_CHECK_NOWAIT=1 '
   # With what is asked for: a saved result is given also when both places are taken.
@@ -70,7 +72,7 @@ upload_run() {
 # On a completely full disk even this small upload fails: clean up from stdin, which writes nothing, then retry once.
 upload_run || { "${ssh_[@]}" "bash -s -- --clean" < "$here/remote-check-run.sh" && upload_run; } \
   || { echo "remote-check: $host is not reachable, or its disk is full" >&2; exit 96; }
-if ! "${ssh_[@]}" "test -f $dir/.ready && touch $dir"; then
+if ! "${ssh_[@]}" "test -f $dir/.ready && touch $dir && touch -c gate/repo.git/refs/checks/$head && test -f gate/repo.git/refs/checks/$head"; then # the ref keeps the commit from the weekly cleanup
   # Before the sending: on a full disk it would fail, and the cleanup inside the check would never be reached.
   "${ssh_[@]}" "$run --clean" < /dev/null
   # All heads share one repository there, so only what it does not have yet is sent, and a waiting check is an almost

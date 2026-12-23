@@ -2,6 +2,7 @@
 # bash test/fresh-server.sh user@host — the README's steps against a real, empty server.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+XDG_CONFIG_HOME=$(mktemp -d); export XDG_CONFIG_HOME # not the saved server of whoever runs this
 fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2], expected [$3]"; fail=1; fi; }
 bin/hasznoserver setup "$1"; ok 'setup' $? 0

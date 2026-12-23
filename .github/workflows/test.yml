@@ -5,7 +5,7 @@ jobs:
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results] } }
+    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results, hud] } }
     steps:
       - uses: actions/checkout@v4
       - run: bash test/${{ matrix.part }}.test.sh
@@ -19,6 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
+          sudo sed -i /^XDG_/d /etc/environment # GitHub gives every user the folders of its own one
           sudo useradd -m -s /bin/bash checks
           sudo ln -s "$(command -v node)" /usr/local/bin/node 2>/dev/null || true
           mkdir -p ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
