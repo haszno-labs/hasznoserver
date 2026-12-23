@@ -43,7 +43,7 @@ for (const p of all.values()) {
   for (let up = all.get(p.ppid); up && !above.has(up.pid); up = all.get(up.ppid)) above.add(up.pid)
 }
 const row = (p) => {
-  const text = Buffer.from(p.encoded, "base64").toString("utf8").replace(/[\s\p{Cc}]+/gu, " ").trim()
+  const text = Buffer.from(p.encoded, "base64").toString("utf8").replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()
   return { command: Array.from(text).slice(0, 600).join(""), head: p.head, seconds: p.seconds }
 }
 const running = [], waiting = []

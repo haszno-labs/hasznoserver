@@ -101,7 +101,7 @@ AI-ügynöknek ennyi elég a `CLAUDE.md` vagy `AGENTS.md` fájlba:
 ```
 Build, teszt és típusellenőrzés nem fut ezen a gépen. Commitolj, aztán: hasznoserver check "<parancs>".
 A 96-os kilépési kód nem teszteredmény: olvasd el az üzenetet. A szerver nem elérhető: kérd még egyszer. A telepítés nem
-sikerült, leállt vagy elfogyott a memória: előbb az okot javítsd. Újabb commit jött: ne ismételd.
+sikerült, az ellenőrzés leállt, vagy elfogyott a memória: előbb az okot javítsd. Újabb commit jött: ne ismételd.
 ```
 
 ## A Claude Code-ban is látszik

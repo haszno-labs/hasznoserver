@@ -235,7 +235,7 @@ exec 4>&- 5>&-
 # status.sh on made-up process lists: pid ppid pgid seconds args.
 status() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$tmp/ssh/ssh"; PATH=$tmp/ssh:$PATH timeout 8 "$here/status.sh" 2>/dev/null; }
 r=gate/bin/remote-check-run-0123456789ab
-long="echo $(printf 'é%.0s' {1..200})"
+long="echo $(printf 'é%.0s' {1..700})"
 cat > "$tmp/list" <<EOF
   10  9 10 500 bash $r 0 gate/heads/aaaaaaaaaaaa $(b64 'old running')
   11 10 10 500 bash $r 0 gate/heads/aaaaaaaaaaaa $(b64 'old running')
@@ -256,7 +256,7 @@ cat > "$tmp/list" <<EOF
   61  9 61   5 bash -s -- --free 0123 0 gate/heads/ffffffffffff $(b64 'only a look')
 EOF
 got=$(status "cat '$tmp/list'"); st=$?
-want=$(node -e 'console.log(JSON.stringify({name:"hasznoserver",places:2,running:[{command:"old running",head:"aaaaaaaaaaaa",seconds:300},{command:"new running",head:"bbbbbbbbbbbb",seconds:100}],waiting:[{command:"echo "+"é".repeat(115),head:"dddddddddddd",seconds:60},{command:"old waiting \"x\"",head:"cccccccccccc",seconds:45}]}))')
+want=$(node -e 'console.log(JSON.stringify({name:"hasznoserver",places:2,running:[{command:"old running",head:"aaaaaaaaaaaa",seconds:300},{command:"new running",head:"bbbbbbbbbbbb",seconds:100}],waiting:[{command:"echo "+"é".repeat(595),head:"dddddddddddd",seconds:60},{command:"old waiting \"x\"",head:"cccccccccccc",seconds:45}]}))')
 ok 'status: each check once, old and new versions' "$st $got" "0 $want"
 cat > "$tmp/line" <<EOF
   10  9 10 500 bash $r 0 gate/heads/aaaaaaaaaaaa $(b64 'old version')
