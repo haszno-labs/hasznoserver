@@ -68,7 +68,7 @@ reuse() {
 # Only named Vitest targets and single-package type checks can use a spare small slot.
 # Accept simple chains and groups with status bookkeeping. Unknown commands stay in the main line.
 targeted() {
-  local text part scoped= found= path='[A-Za-z0-9_][A-Za-z0-9_./-]*'
+  local text part scoped= outer= closed= found= path='[A-Za-z0-9_][A-Za-z0-9_./-]*'
   local prefix='(pnpm ((--filter|-C) [@A-Za-z0-9_./-]+ )?exec )?'
   local target='([A-Za-z0-9_.-]+\.test\.[jt]sx?|[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_./-]*)'
   text=$(printf %s "$1" | base64 -d) || return 1
@@ -76,7 +76,10 @@ targeted() {
   text=${text// 2>&1/}
   text=${text//&&/$'\n'}; text=${text//;/$'\n'}; text=${text//||/$'\n'}
   while read -r part; do
-    part=${part#(}; part=${part%)}
+    # A folder entered in a group holds until its end.
+    [ -z "$closed" ] || { scoped=$outer closed=; }
+    [[ $part != \(* ]] || { outer=$scoped; part=${part#(}; }
+    [[ $part != *\) ]] || { closed=1; part=${part%)}; }
     if [[ $part =~ ^cd\ $path$ ]]; then scoped=1; continue
     elif [[ $part =~ ^[a-zA-Z_]+=(0|1|\$\?)$ || $part =~ ^exit\ \$[a-zA-Z_]+$ ]]; then continue
     elif [[ $part =~ ^${prefix}vitest\ run(\ --[A-Za-z]+=[A-Za-z0-9_-]+)*(\ $target)+$ ||
@@ -349,7 +352,8 @@ take_quick() {
 taken() { printf '\n__remote_check_exit=75\n'; exit 75; }
 # Whether a check could start now; a look before anything is copied here. take_lane decides again, with the locks held.
 free_now() {
-  mkdir -p "$HOME/gate/heads" && flock -n "$HOME/gate/priority" true && flock -n "$HOME/gate/turn" true || return
+  mkdir -p "$HOME/gate/heads" "$HOME/gate/queue" && flock -n "$HOME/gate/priority" true && flock -n "$HOME/gate/turn" true \
+    && flock -n -s "$HOME/gate/queue/.settle" true || return
   if flock -n "$HOME/gate/lock" true; then alone || room
   else flock -n "$HOME/gate/lock-2" true && room; fi
 }
@@ -372,6 +376,7 @@ settle() { local i s=30; [[ $lane != [3-9] ]] || s=5; for ((i = 0; i < ${GATE_SE
 # This one is for releases and no-wait callers, who keep no ticket.
 take_lane() {
   local said=
+  mkdir -p "$HOME/gate/queue"
   exec 8> "$HOME/gate/$line"
   flock -n 8 || { [ -z "$nowait" ] || taken; said=1; echo "[remote-check] waiting for a free place…"; flock 8; }
   while :; do
@@ -379,13 +384,14 @@ take_lane() {
       [ -z "$nowait" ] || taken
       sleep "${GATE_POLL:-3}"; continue
     fi
-    try_lane && break
+    # As in take_place: nobody else looks at the memory until this start has settled, a small check neither.
+    if hold_settle; then try_lane && break; exec 6>&-; fi
     [ -z "$nowait" ] || taken
     [ -n "$said" ] || { said=1; echo "[remote-check] waiting for a free place…"; }
     sleep "${GATE_POLL:-3}"
   done
   ( settle ) < /dev/null > /dev/null 2>&1 7>&- 9>&- &
-  exec 8>&-
+  exec 6>&- 8>&-
 }
 # The same for a check with a ticket. Every attached one also stands in the line for the turn, where older versions of
 # this script wait, but whichever of them gets it, the oldest ticket uses it: the one that got it holds it open
@@ -505,7 +511,7 @@ if [ "${1:-}" != --locked ]; then
   cap=6G own=
   [ "$line" = priority ] && own=release
   if [ "$line" = turn ] && quick "$1" "$3"; then line=quick cap=2G own=quick; fi
-  if [ "$line" = turn ] && [ -z "$nowait" ] && targeted "$3"; then little=small own=small-${key:0:12}; fi
+  if [ "$line" = turn ] && targeted "$3"; then little=small own=small-${key:0:12}; fi
   # Separate copies for different targeted commands. Identical requests still share a lock.
   # An empty .ready marks an older, fully unpacked copy.
   if [ -n "$own" ] && [ -s "$HOME/$2/.ready" ]; then

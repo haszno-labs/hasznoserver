@@ -53,17 +53,21 @@ exec 5> "$HOME/gate/lock" 6> "$HOME/gate/lock-2"; flock 5; flock 6
 for d in lane-a lane-b lane-c; do timeout 20 "$script" 0 "gate/heads/$d" "$(printf %s "$one" | base64 -w0)" > "$HOME/$d.out" 2>&1 5>&- 6>&- & sleep 0.2; done; wait; exec 5>&- 6>&-
 ok 'small: three at once beside two others' "$(most) $(wc -l < "$HOME/seen")" '3 3'
 home 6200; mkdir -p "$HOME/gate/queue"; exec 8> "$HOME/gate/queue/.settle"; flock 8; ok 'small: not while another start settles' "$(third "$one" 8>&-)" 124; exec 8>&-
+home 6200; third "$one" > /dev/null; rm -rf "$HOME/gate/results" # a check that could not wait has just started: its use of memory is not to be seen yet
+GATE_SETTLE=9 REMOTE_CHECK_NOWAIT=1 "$script" 0 gate/heads/lane-b "$(printf 'sleep 5' | base64 -w0)" > /dev/null 2>&1 & sleep 1.5
+timeout -k 5 2 "$script" 0 gate/heads/lane-a "$(printf %s "$one" | base64 -w0)" > /dev/null 2>&1; rc=$?; wait
+ok 'small: not while a start without waiting settles' "$rc" 124
 for c in 'pnpm -r typecheck' 'pnpm typecheck' 'pnpm run typecheck'; do
   home 6200; ok "small: both type checks at once are too big: $c" "$(third "$c")" 124
 done
-for c in 'pnpm --filter api typecheck' 'cd web && pnpm typecheck'; do home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: $c" "$(third "$c")" 0; done
+for c in 'pnpm --filter api typecheck' 'cd web && pnpm typecheck' '(cd web && pnpm typecheck) && (cd web && pnpm typecheck)'; do home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: $c" "$(third "$c")" 0; done
 # Not only the smallest: whatever names what it tests, also with a loop of its own around it.
 for c in 'cd web && pnpm exec vitest run src/components src/i18n' 'cd api && pnpm exec vitest run --maxWorkers=2 test/a.test.ts 2>&1' \
   'r=0; (cd api && pnpm exec vitest run test/a.test.ts) || r=1; (cd web && pnpm exec vitest run src/lib) || r=1; exit $r' \
   'pnpm --filter api exec tsc --noEmit; a=$?; (cd web && pnpm exec tsc -b --noEmit); exit $a' 'pnpm exec vitest run test/unit/example.test.ts'; do
   home 6200; mkdir "$HOME/gate/heads/lane-a/web" "$HOME/gate/heads/lane-a/api"; ok "targeted: $c" "$(third "$c")" 0
 done
-for c in 'pnpm gate' 'cd web && pnpm exec vitest run src/lib && pnpm run build' 'pnpm --filter api test' 'cd api && pnpm exec vitest run' \
+for c in 'pnpm gate' '(cd api && pnpm typecheck) && pnpm typecheck' 'cd web && pnpm exec vitest run src/lib && pnpm run build' 'pnpm --filter api test' 'cd api && pnpm exec vitest run' \
   'cd api && pnpm exec vitest run 2>&1' 'cd api && pnpm exec vitest run test/a.test.ts & pnpm --filter api typecheck; wait' \
   'cd api && pnpm exec vitest run test/a.test.ts && pnpm exec vitest run' 'pnpm -r typecheck && cd web && pnpm exec vitest run src/lib' 'bash scripts/x.sh' 'exit 0' \
   'cd web && pnpm exec vitest run src/' 'cd web && pnpm exec vitest run src' 'cd api && pnpm exec vitest run -t login' 'cd api && pnpm exec vitest run --reporter dot'; do
@@ -74,6 +78,9 @@ home 6200; two 4000 4000; git clone -q --bare "$HOME/gate/heads/lane-a" "$HOME/g
 git -C "$HOME/gate/repo.git" rev-parse HEAD > "$HOME/gate/heads/lane-a/.ready"; git -C "$HOME/gate/repo.git" rev-parse HEAD > "$HOME/gate/heads/lane-a/.base"; exec 8< "$HOME/gate/heads/lane-a"; flock 8
 ok 'targeted: does not wait for a check of the same head' "$(third "$one" 8<&-) $(grep -c 'same head' "$HOME/s.out")" '0 0'; exec 8<&-
 ok 'targeted: its copy knows origin/main' "$(cat "$HOME"/gate/heads/lane-a-small-*/.base)" "$(git -C "$HOME/gate/repo.git" rev-parse HEAD)"
+rm -rf "$HOME/gate/results"; exec 8< "$(echo "$HOME"/gate/heads/lane-a-small-*)"; flock 8
+REMOTE_CHECK_NOWAIT=1 timeout 5 "$script" 0 gate/heads/lane-a "$(printf %s "$one" | base64 -w0)" > "$HOME/n.out" 2>&1 8<&-; exec 8<&-
+ok 'targeted, no wait: the same check runs already' "$(grep -o 'exit=.*' "$HOME/n.out")" 'exit=75'
 printf '#!/usr/bin/env bash\necho "$PWD" >> "$HOME/copies"\n%s\n' "$busy" > "$HOME/gate/bin/pnpm"
 exec 5> "$HOME/gate/lock" 6> "$HOME/gate/lock-2"; flock 5; flock 6
 for name in b c; do
