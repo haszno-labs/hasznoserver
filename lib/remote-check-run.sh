@@ -26,7 +26,7 @@ clean_heads() {
     needed "gate/heads/${old##*/}" && continue
     trash=.new.trash.$$.${old##*/}
     if mv -T "$old" "$heads/$trash" 2>/dev/null; then
-      find "$heads/$trash" -type d -exec chmod u+rwx {} \; 2>/dev/null
+      find "$heads/$trash" -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null
       rm -rf "${heads:?}/${trash:?}"
     fi
   done < <(find "$heads" -mindepth 1 -maxdepth 1 -type d ! -name '.new.*' -mmin +30 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-)
@@ -80,6 +80,7 @@ targeted() {
     [ -z "$closed" ] || { scoped=$outer closed=; }
     # After || the folder was not entered, and after cd …; nobody knows.
     [[ $part != \|* && ( $part != \;* || -z $into ) ]] || scoped=
+    [[ ! $part =~ ^\|\ *cd\  ]] || return 1 # … || cd web && …: goes on in the wrong folder when it was skipped
     into=; part=${part#[|;]}; part=${part#"${part%%[! ]*}"}
     [[ $part != \(* ]] || { outer=$scoped; part=${part#(}; }
     [[ $part != *\) ]] || { closed=1; part=${part%)}; }
@@ -340,7 +341,7 @@ quick() {
 quick_room() { # 3 GB now, and its own 2 GB after what the others still grow to
   local free grow
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}") || return
-  grow=$(growth) || grow=0
+  grow=$(growth) || { ! small_busy || return; grow=0; } # unknown: no place beside a small one
   [ "$free" -ge 3072 ] && [ $((free - grow)) -ge 2048 ] \
     && [ "$(df --output=avail -BG "$HOME/gate/heads/" | tail -1 | tr -dc 0-9)" -ge 5 ]
 }
@@ -582,7 +583,7 @@ if [ "${1:-}" != --locked ]; then
   if [ -s "$HOME/$2/.ready" ]; then
     # Retry only on leftovers, changing directories alone. Files can be hard links to the package store.
     find "$HOME/$2" -mindepth 1 -maxdepth 1 ! -name .ready ! -name .base -exec rm -rf {} + 2>/dev/null || {
-      find "$HOME/$2" -type d -exec chmod u+rwx {} \; 2>/dev/null
+      find "$HOME/$2" -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null
       find "$HOME/$2" -mindepth 1 -maxdepth 1 ! -name .ready ! -name .base -exec rm -rf {} + 2>/dev/null
     }
   fi
@@ -594,7 +595,7 @@ lane=$2; shift 2
 # Keep temporary files off memory-backed /tmp. The lane lock protects leftovers from a killed check.
 # Only folders are made writable again: a file can be a hard link to one of the package store.
 mkdir -p "$HOME/gate/tmp"
-wipe() { find "$1" -type d -exec chmod u+rwx {} \;; rm -rf "$1"; }
+wipe() { find "$1" -type d ! -perm -u=rwx -exec chmod u+rwx {} \;; rm -rf "$1"; }
 while IFS= read -r -d '' old; do wipe "$old"; done 2>/dev/null \
   < <(find "$HOME/gate/tmp" -mindepth 1 -maxdepth 1 \( -name "$lane.*" -o -mmin +1440 \) -print0)
 own_tmp=$(mktemp -d "$HOME/gate/tmp/$lane.XXXXXX") || exit 96

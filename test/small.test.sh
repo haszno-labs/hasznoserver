@@ -62,7 +62,8 @@ lane_a() { home "$1"; ( cd "$HOME/gate/heads/lane-a" && echo 'exit 0' > a.test.s
 lane_a 6200; mkdir -p "$HOME/gate/queue"; exec 8> "$HOME/gate/queue/.settle"; flock 8; ok 'quick: not while another start settles' "$(quick 8>&-)" 'exit=75'; exec 8>&-
 lane_a 5200; runs check-3.scope 100 5; ok 'quick: beside a small one that has only started' "$(quick)" 'exit=0'
 lane_a 4900; runs check-3.scope 100 5; ok 'quick: leaves room for it' "$(quick)" 'exit=75'
-for c in 'pnpm -r typecheck' 'pnpm typecheck' 'pnpm run typecheck' 'pnpm -C . typecheck' 'pnpm --filter . typecheck' 'cd web || pnpm typecheck' 'cd web; pnpm typecheck'; do
+rm "$HOME/scopes/hasznoserver-check-3.scope/memory.max"; exec 8> "$HOME/gate/lock-3"; flock 8; ok 'quick: not beside a small one of unknown size' "$(quick 8>&-)" 'exit=75'; exec 8>&-
+for c in 'pnpm -r typecheck' 'pnpm typecheck' 'pnpm run typecheck' 'pnpm -C . typecheck' 'pnpm --filter . typecheck' 'cd web || pnpm typecheck' 'cd web; pnpm typecheck' 'pnpm exec vitest run a.test.ts || cd web && pnpm typecheck'; do
   home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: both type checks at once are too big: $c" "$(third "$c")" 124
 done
 for c in 'pnpm --filter api typecheck' 'pnpm -C web typecheck' 'cd web && pnpm typecheck' '(cd web && pnpm typecheck) && (cd web && pnpm typecheck)'; do home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: $c" "$(third "$c")" 0; done
