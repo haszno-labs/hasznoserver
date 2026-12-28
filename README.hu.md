@@ -24,11 +24,12 @@ elfogyasztja a memóriát, a gép befagy, a böngésző és a szerkesztő leáll
 
 Egy félretett gép 16 GB memóriával erre elég. Ez a csomag ennyit ad hozzá:
 
-- **Sor.** Bárhány munkamenet kérhet ellenőrzést, egyszerre legfeljebb kettő fut, a második csak ha van
-  elég memória; egy kis szkriptteszt (`node --test …`, `bash ….test.sh`) futhat mellettük.
+- **Sor.** Egyszerre két nagy ellenőrzés futhat. Ha van elég memória, mellettük még négy kicsi is futhat,
+  mindegyik a saját másolatában. Egy szkripttesztnek (`node --test <fájlok>` vagy `bash ….test.sh`, `--db` nélkül) külön helye van.
 - **Csak a commitolt kód megy át**, és abból is csak az, ami a szerveren még nincs meg. A `.env` fájlod nem.
-- **A kicsik előre.** Pár tesztfájl (`pnpm exec vitest run <fájlok>`) vagy egy típusellenőrzés (`pnpm typecheck`,
-  `pnpm exec tsc --noEmit`) megelőzi a még várakozó hosszú buildeket.
+- **Kis ellenőrzés** a Vitest futtatása megadott fájlokon vagy almappákon, illetve egy csomag típusellenőrzése
+  (`pnpm --filter app typecheck` vagy `pnpm exec tsc --noEmit`). Legfeljebb 12 megadott Vitest-tesztfájl vagy egy
+  típusellenőrzés megelőzi a várakozó buildeket. A teljes projektet ellenőrző `pnpm typecheck` is előremegy, de nagy hely kell neki.
 - **Semmi nem fut le kétszer.** Ha ugyanaz a commit ugyanazzal a paranccsal egy napon belül átment, az eredményt kapod vissza
   (egy parancsnál, vagy `&&` jellel összefűzötteknél).
 - **Új commit leváltja a régit.** Ugyanannak az ágnak a régebbi ellenőrzése leáll, és a következő indul.
@@ -189,7 +190,7 @@ Utána kérdezhetsz tőle például piaci árakat, kulcsszavakat vagy a boltod t
 ## Hogyan működik
 
 A géped SSH-n átküldi a commitot egy közös tárolóba (`~/gate/repo.git`), és sorszámot kér. Amikor sorra kerül, a szerver
-kiírja a fájlokat, telepíti a függőségeket, és lefuttatja a parancsot 6 GB-os memóriakorláttal, alacsony elsőbbséggel.
+kiírja a fájlokat, telepíti a függőségeket, és lefuttatja a parancsot 6 GB-os memóriakorláttal (kis helyen 5 GB, szkripttesztnél 2 GB), alacsony elsőbbséggel.
 Nincs állandóan futó szolgáltatás és nincs nyitott port, csak SSH. A részletek a
 [`lib/remote-check-run.sh`](lib/remote-check-run.sh) megjegyzéseiben vannak.
 
