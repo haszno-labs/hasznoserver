@@ -25,7 +25,10 @@ clean_heads() {
     pgrep -f "gate/heads/${old##*/}( |$)" > /dev/null 2>&1 && continue
     needed "gate/heads/${old##*/}" && continue
     trash=.new.trash.$$.${old##*/}
-    mv -T "$old" "$heads/$trash" 2>/dev/null && rm -rf "${heads:?}/${trash:?}"
+    if mv -T "$old" "$heads/$trash" 2>/dev/null; then
+      find "$heads/$trash" -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null
+      rm -rf "${heads:?}/${trash:?}"
+    fi
   done < <(find "$heads" -mindepth 1 -maxdepth 1 -type d ! -name '.new.*' -mmin +30 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-)
   clean_results
 }
@@ -62,8 +65,39 @@ reuse() {
   exit 0
 }
 
+# Only named Vitest targets and single-package type checks can use a spare small slot.
+# Accept simple chains and groups with status bookkeeping. Unknown commands stay in the main line.
+targeted() {
+  local text part scoped= outer= closed= into= found= path='[A-Za-z0-9_][A-Za-z0-9_./-]*'
+  local prefix='(pnpm ((--filter|-C) [@A-Za-z0-9_./-]+ )?exec )?'
+  local target='([A-Za-z0-9_.-]+\.test\.[jt]sx?|[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_./-]*)'
+  text=$(printf %s "$1" | base64 -d) || return 1
+  [[ $text != *$'\n'* && $text != *..* ]] || return 1
+  text=${text// 2>&1/}
+  text=${text//&&/$'\n'}; text=${text//;/$'\n;'}; text=${text//||/$'\n|'}
+  while read -r part; do
+    # A folder entered in a group holds until its end.
+    [ -z "$closed" ] || { scoped=$outer closed=; }
+    # After || the folder was not entered, and after cd …; nobody knows.
+    [[ $part != \|* && ( $part != \;* || -z $into ) ]] || scoped=
+    [[ ! $part =~ ^\|\ *cd\  ]] || return 1 # … || cd web && …: goes on in the wrong folder when it was skipped
+    into=; part=${part#[|;]}; part=${part#"${part%%[! ]*}"}
+    [[ $part != \(* ]] || { outer=$scoped; part=${part#(}; }
+    [[ $part != *\) ]] || { closed=1; part=${part%)}; }
+    if [[ $part =~ ^cd\ $path$ ]]; then scoped=1 into=1; continue
+    elif [[ $part =~ ^[a-zA-Z_]+=(0|1|\$\?)$ || $part =~ ^exit\ \$[a-zA-Z_]+$ ]]; then continue
+    elif [[ $part =~ ^${prefix}vitest\ run(\ --[A-Za-z]+=[A-Za-z0-9_-]+)*(\ $target)+$ ||
+            $part =~ ^${prefix}tsc(\ -b)?\ --noEmit$ ||
+            $part =~ ^pnpm\ (--filter\ [@A-Za-z0-9_./-]*[A-Za-z0-9_-]|-C\ $path)\ (run\ )?typecheck$ ||
+            ( -n $scoped && $part =~ ^pnpm\ (run\ )?typecheck$ ) ]]; then found=1
+    else return 1; fi
+  done <<< "$text"
+  [ -n "$found" ]
+}
+
 # The line of tickets. A ticket's lines: pid, key (db, head, command), branch (hash), commit time, head dir, key of db
-# and command alone, why it went ahead (ready, small or empty). Its owner holds a flock on it (fd 3) while the client is attached; <ticket>.busy means the owner
+# and command alone, priority, small slot eligibility, window, original place and real arrival time in ns.
+# Its owner holds a flock on it (fd 3) while the client is attached; <ticket>.busy means the owner
 # still waits for another check of the same head. gate/queue/.lock guards every change of the line.
 owned() {
   local fd st
@@ -104,7 +138,8 @@ small() {
 # the same command. The places of the others stay free for the branch as long as those of a client that went away.
 enqueue() {
   local queue=$HOME/gate/queue mine what branch=${REMOTE_CHECK_BRANCH:-} committed=${REMOTE_CHECK_COMMITTED:-0}
-  local t f old= place= new ahead why=
+  local t f old= place= new ahead why= another= asked=
+  late=
   mine=$(key_of "$@") what=$(key_of "$1" "$3")
   mkdir -p "$queue"
   exec 5> "$queue/.lock"; flock 5
@@ -113,15 +148,16 @@ enqueue() {
     { recent "$t" || owned "$t"; } || { rm -f "$t" "$t.busy"; continue; }
     mapfile -t f < "$t"
     if [ "${f[1]:-}" = "$mine" ]; then
-      [ -n "$old" ] || owned "$t" || old=$t
+      [ -n "$old" ] || owned "$t" || { old=$t; late=${f[9]:-} asked=${f[10]:-}; }
     elif [ -n "$branch" ] && [ "${f[2]:-}" = "$branch" ] && [ "${f[5]:-}" = "$what" ] && [ "${f[4]:-}" != "$2" ] \
       && [ "${f[3]:-0}" -le "$committed" ]; then
       rm -f "$t" "$t.busy"
-      [ -n "$place" ] || place=$t
+      [ -n "$place" ] || { place=$t; [ -n "$old" ] || late=${f[9]:-} asked=${f[10]:-}; }
     elif [ -n "$branch" ] && [ "${f[2]:-}" = "$branch" ] && [ "${f[4]:-}" != "$2" ] && [ "${f[3]:-0}" -lt "$committed" ] \
       && owned "$t"; then
       # Another file under the same name: its owner sees that and leaves.
       cp "$t" "$t.new" && mv "$t.new" "$t"; rm -f "$t.busy"
+    elif [ -n "$session" ] && [ "${f[8]:-}" = "$session" ] && owned "$t"; then another=1
     fi
   done
   end_older "$2" "$branch" "$committed"
@@ -129,6 +165,11 @@ enqueue() {
   [ -z "$ahead" ] || why=small
   [ -z "$ready" ] || { ahead=60; why=ready; }
   new=$queue/$(($(date +%s%N) - ${ahead:-0} * 60000000000)).t
+  if [ -n "$another" ] && [ -z "$ahead$old$place" ]; then
+    late=${new##*/} late=${late%.t}
+    new=$queue/$((late + 1800000000000)).t
+    echo "[remote-check] this window waits for another check already: this one stands up to half an hour further back"
+  fi
   # Ahead: the earlier of the place taken over and its own.
   [ -z "$ahead" ] || [[ -n $place && $place < $new ]] || place=$new
   if [ -n "$old" ]; then
@@ -141,7 +182,7 @@ enqueue() {
   fi
   # Without the lock the ticket would never count as waiting, and this check would wait for ever.
   exec 3<> "$ticket"; flock -w 10 3 || { echo "[remote-check] could not take a place in line: no result"; exit 96; }
-  printf '%s\n' $$ "$mine" "$branch" "$committed" "$2" "$what" "$why" > "$ticket"
+  printf '%s\n' $$ "$mine" "$branch" "$committed" "$2" "$what" "$why" "$little" "$session" "$late" "${asked:-$(date +%s%N)}" > "$ticket"
   exec 5>&-
 }
 # <head dir> <branch> <commit time>: ends the running checks of older commits of the branch. A running check has a file
@@ -177,6 +218,22 @@ if_mine() {
   [ ! "$ticket" -ef "/proc/$$/fd/3" ] || "$@"
   exec 5>&-
 }
+# A check that stood further back gets the place of its arrival once no other check of its window waits ahead of it.
+regain() {
+  local t f queue=$HOME/gate/queue
+  exec 5> "$queue/.lock"; flock 5
+  for t in "$queue"/*.t; do
+    [[ $t < $ticket ]] || break
+    [ ! -e "$t.busy" ] || continue # it may wait for this very check
+    mapfile -t f < "$t"
+    [ -z "$session" ] || [ "${f[8]:-}" != "$session" ] || ! owned "$t" || { exec 5>&-; return; }
+  done
+  if [ "$ticket" -ef "/proc/$$/fd/3" ]; then
+    [[ $queue/$late.t < $ticket ]] && mv "$ticket" "$queue/$late.t" && ticket=$queue/$late.t
+    late=
+  fi
+  exec 5>&-
+}
 # The oldest ticket a client waits for.
 first_ticket() {
   local t
@@ -202,11 +259,73 @@ lock_later() {
   waiter=$!
 }
 
-# Two checks may run at once, the second only with room for it: the memory cap of a check plus 1 GB for whatever else
+# Two general checks may run at once, the second only with room for it: the memory cap of a check plus 1 GB for whatever else
 # runs on this machine, and disk for its files. Lane 1 is the lock that older versions of this script wait for.
 room() {
-  [ "$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}")" -ge "${GATE_SECOND_MB:-7168}" ] \
+  local grow=0
+  if small_busy; then grow=$(growth) || return 1; fi
+  [ $(($(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}") - grow)) -ge "${GATE_SECOND_MB:-7168}" ] \
     && [ "$(df --output=avail -BG "$HOME/gate/heads/" | tail -1 | tr -dc 0-9)" -ge 5 ]
+}
+# Reserve growth before starting another check. Small checks get a 5 GB cap
+# and need 3 GB free after the reserve. Ignore reclaimable file cache.
+small_places="3 4 5 6"
+# Whether a big check can start without a look at the memory: nothing else runs, not even a small one. (While both big places
+# are free no small one starts, see line_waits, so the first in line gets its turn.)
+alone() { flock -n "$HOME/gate/lock-2" true && ! small_busy; }
+small_busy() { local n; for n in $small_places; do flock -n -s "$HOME/gate/lock-$n" true || return 0; done; return 1; }
+growth() {
+  local dir max all=() base=${GATE_SCOPES:-/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/app.slice}
+  [ -d "$base" ] || return 1 # unknown: no small place
+  for dir in "$base"/hasznoserver-check-*.scope; do
+    [ -d "$dir" ] || continue
+    max=$(cat "$dir/memory.max" 2>/dev/null) || return 1
+    [ "$max" = max ] && max=6442450944
+    all+=("$(awk -v m="$max" '$1 == "anon" {
+      m = int(m / 1048576)
+      u = int($2 / 1048576)
+      a = m / 4
+      if (m / 2 - u > a) a = m / 2 - u
+      if (m == 5120) a = u < 2304 ? 3072 - u : 768
+      if (m - u < a) a = m - u
+      print (a > 0 ? int(a) : 0)
+    }' "$dir/memory.stat" 2>/dev/null)") || return 1
+  done
+  printf '%s\n' 0 "${all[@]}" | awk '{ sum += $1 } END { print sum }'
+}
+small_room() {
+  local grow
+  grow=$(growth) || return 1
+  [ $(($(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}") - grow)) -ge 3072 ] \
+    && [ "$(df --output=avail -BG "$HOME/gate/heads/" | tail -1 | tr -dc 0-9)" -ge 5 ]
+}
+# Whether the first in line has no use for a free place: both are taken, or one is and the memory is too little for it.
+# So it never waits longer than for that one check: beside an empty lane it needs no room.
+line_waits() {
+  if flock -n "$HOME/gate/lock" true; then ! flock -n "$HOME/gate/lock-2" true && ! room
+  else ! flock -n "$HOME/gate/lock-2" true || ! room; fi
+}
+# From the look at the memory until a start has settled, nobody else looks (fd 6).
+hold_settle() { exec 6> "$HOME/gate/queue/.settle"; flock -n 6 && return; exec 6>&-; return 1; }
+# The oldest eligible ticket can take a small place when the main line cannot move.
+try_small() {
+  local t f n
+  [ -n "$little" ] && flock -n -s "$HOME/gate/priority" true || return
+  for t in "$HOME"/gate/queue/*.t; do
+    [ "$t" != "$ticket" ] || break
+    mapfile -t f < "$t" 2>/dev/null
+    [ "${f[7]:-}" = small ] && [ ! -e "$t.busy" ] && owned "$t" && return 1
+  done
+  hold_settle || return
+  if line_waits && small_room; then
+    for n in $small_places; do
+      lane=$n; exec 9> "$HOME/gate/lock-$n"
+      flock -n 9 && { cap=5G; return; }
+      exec 9>&-
+    done
+  fi
+  exec 6>&-
+  return 1
 }
 # A quick check: only `node --test …` and `bash …test.sh` runs, no database. It needs
 # minutes and little memory, so it does not wait behind the builds: a lane of its own, one at a time, with a cap of 2 GB.
@@ -219,33 +338,41 @@ quick() {
   cmd=$(printf %s "$2" | base64 -d 2>/dev/null)
   [ "$1" = 0 ] && [[ $cmd =~ $all ]]
 }
-quick_room() {
-  [ "$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}")" -ge 3072 ] \
+quick_room() { # 3 GB now, and its own 2 GB after what the others still grow to
+  local free grow
+  free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}") || return
+  grow=$(growth) || { ! small_busy || return; grow=0; } # unknown: no place beside a small one
+  [ "$free" -ge 3072 ] && [ $((free - grow)) -ge 2048 ] \
     && [ "$(df --output=avail -BG "$HOME/gate/heads/" | tail -1 | tr -dc 0-9)" -ge 5 ]
 }
 take_quick() {
   local said=
+  mkdir -p "$HOME/gate/queue"
   lane=quick; exec 9> "$HOME/gate/lock-quick"
   flock -n 9 || { [ -z "$nowait" ] || taken; said=1; echo "[remote-check] waiting for the quick lane…"; flock 9; }
-  until quick_room; do
+  until hold_settle && quick_room; do
+    exec 6>&-
     [ -z "$nowait" ] || taken
     [ -n "$said" ] || { said=1; echo "[remote-check] waiting for the quick lane…"; }
     sleep "${GATE_POLL:-3}"
   done
+  ( settle ) < /dev/null > /dev/null 2>&1 7>&- 9>&- &
+  exec 6>&-
 }
 # With REMOTE_CHECK_NOWAIT=1 the caller has another place for the check: tell it at once instead of waiting.
 taken() { printf '\n__remote_check_exit=75\n'; exit 75; }
 # Whether a check could start now; a look before anything is copied here. take_lane decides again, with the locks held.
 free_now() {
-  mkdir -p "$HOME/gate/heads" && flock -n "$HOME/gate/priority" true && flock -n "$HOME/gate/turn" true || return
-  if flock -n "$HOME/gate/lock" true; then flock -n "$HOME/gate/lock-2" true || room
+  mkdir -p "$HOME/gate/heads" "$HOME/gate/queue" && flock -n "$HOME/gate/priority" true && flock -n "$HOME/gate/turn" true \
+    && flock -n -s "$HOME/gate/queue/.settle" true || return
+  if flock -n "$HOME/gate/lock" true; then alone || room
   else flock -n "$HOME/gate/lock-2" true && room; fi
 }
 # One try for a lane: sets $lane and holds its lock on fd 9.
 try_lane() {
   lane=1; exec 9> "$HOME/gate/lock"
-  # Beside a check in lane 2 this one is the second, so it needs the room too.
-  flock -w "${GATE_POLL:-3}" 9 && { flock -n "$HOME/gate/lock-2" true || room; } \
+  # Beside a check in lane 2 or a small one it needs the room too.
+  flock -w "${GATE_POLL:-3}" 9 && { alone || room; } \
     && { [ "$line" != turn ] || flock -n -s "$HOME/gate/priority" true; } && return # a release may have come meanwhile
   lane=2; exec 9> "$HOME/gate/lock-2"
   room && flock -n 9 && return
@@ -253,12 +380,14 @@ try_lane() {
   return 1
 }
 # The next in line looks at the memory only when this check has started to use it, or has already ended.
-settle() { for ((i = 0; i < ${GATE_SETTLE:-30}; i++)); do kill -0 $$ 2>/dev/null || break; sleep 1; done; }
+# A targeted or a quick one is counted with all it may use from its first second (see growth), so there the wait is short.
+settle() { local i s=30; [[ $lane == [12] ]] || s=5; for ((i = 0; i < ${GATE_SETTLE:-$s}; i++)); do kill -0 $$ 2>/dev/null || break; sleep 1; done; }
 # Sets $lane and holds its lock on fd 9. The turn (fd 8) keeps the order: only the first in line looks for a lane.
 # With REMOTE_CHECK_PRIORITY=1 (a release) it has a line of its own, and the first in the other line lets it go first.
 # This one is for releases and no-wait callers, who keep no ticket.
 take_lane() {
   local said=
+  mkdir -p "$HOME/gate/queue"
   exec 8> "$HOME/gate/$line"
   flock -n 8 || { [ -z "$nowait" ] || taken; said=1; echo "[remote-check] waiting for a free place…"; flock 8; }
   while :; do
@@ -266,13 +395,14 @@ take_lane() {
       [ -z "$nowait" ] || taken
       sleep "${GATE_POLL:-3}"; continue
     fi
-    try_lane && break
+    # As in take_place: nobody else looks at the memory until this start has settled, a small check neither.
+    if hold_settle; then try_lane && break; exec 6>&-; fi
     [ -z "$nowait" ] || taken
     [ -n "$said" ] || { said=1; echo "[remote-check] waiting for a free place…"; }
     sleep "${GATE_POLL:-3}"
   done
   ( settle ) < /dev/null > /dev/null 2>&1 7>&- 9>&- &
-  exec 8>&-
+  exec 6>&- 8>&-
 }
 # The same for a check with a ticket. Every attached one also stands in the line for the turn, where older versions of
 # this script wait, but whichever of them gets it, the oldest ticket uses it: the one that got it holds it open
@@ -283,6 +413,8 @@ take_place() {
   if flock -n 8; then have=1; else lock_later 8; fi
   while :; do
     alive
+    [ -z "$late" ] || regain
+    try_small && break
     [ -n "$have" ] || kill -0 "$waiter" 2>/dev/null || have=1
     if [ -n "$seen" ] && [ "$seen" != "$(cat "$queue/.served" 2>/dev/null)." ]; then
       exec 4>&- 8>&-
@@ -295,7 +427,7 @@ take_place() {
         if flock -n 4; then seen="$(cat "$queue/.served" 2>/dev/null)."; echo "$seen" > "$queue/.held"; else exec 4>&-; fi
       fi
     elif { [ -n "$have" ] || { ! flock -n -s "$queue/.held" true && [ "$(cat "$queue/.held")" = "$(cat "$queue/.served" 2>/dev/null)." ]; }; } \
-      && flock -n -s "$queue/.settle" true && flock -n -s "$HOME/gate/priority" true && try_lane; then
+      && flock -n -s "$HOME/gate/priority" true && hold_settle && { try_lane || { exec 6>&-; false; }; }; then
       break
     fi
     line_spot
@@ -308,7 +440,6 @@ take_place() {
   done
   # Running from here: out of the line, a newer commit finds it in gate/running now. .settle is locked before the ticket
   # goes, so the next in line cannot look at the memory in between.
-  exec 6> "$queue/.settle"; flock 6
   exec 5> "$queue/.lock"; flock 5
   alive
   if [ -n "${REMOTE_CHECK_BRANCH:-}" ]; then
@@ -366,7 +497,8 @@ if [ "${1:-}" = --repo ]; then
 fi
 # --free [<script hash> <db> <head dir> <base64 command>]: a saved result needs no free place.
 if [ "${1:-}" = --free ]; then
-  if [ $# -eq 5 ] && quick "$3" "$5" && mkdir -p "$HOME/gate/heads" && flock -n "$HOME/gate/lock-quick" true && quick_room; then exit 0; fi
+  if [ $# -eq 5 ] && quick "$3" "$5" && mkdir -p "$HOME/gate/heads" "$HOME/gate/queue" && flock -n "$HOME/gate/lock-quick" true \
+    && flock -n -s "$HOME/gate/queue/.settle" true && quick_room; then exit 0; fi
   free_now || { [ $# -eq 5 ] && stored "$(key_of "${@:2}")"; } || exit 75
   exit 0
 fi
@@ -386,14 +518,18 @@ if [ "${1:-}" != --locked ]; then
   export PATH=$HOME/gate/bin:$HOME/.local/bin:$PATH XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
   key=$(key_of "$(sha256sum < "$0" | cut -d' ' -f1)" "$@")
   reuse
+  session=${REMOTE_CHECK_SESSION:-} late= little= head_dir=$2
+  unset REMOTE_CHECK_SESSION
   cap=6G own=
   [ "$line" = priority ] && own=release
   if [ "$line" = turn ] && quick "$1" "$3"; then line=quick cap=2G own=quick; fi
-  # A quick check and a release get their own copy: a check of the same head holds the other one, also while it waits in
-  # line, and that can take longer than the release does. (An empty .ready: an older, complete copy.)
+  if [ "$line" = turn ] && targeted "$3"; then little=small own=small-${key:0:12}; fi
+  # Separate copies for different targeted commands. Identical requests still share a lock.
+  # An empty .ready marks an older, fully unpacked copy.
   if [ -n "$own" ] && [ -s "$HOME/$2/.ready" ]; then
     mkdir -p "$HOME/$2-$own" && cp "$HOME/$2/.ready" "$HOME/$2-$own/.ready.$$" \
       && mv "$HOME/$2-$own/.ready.$$" "$HOME/$2-$own/.ready" || exit 96
+    [ ! -s "$HOME/$2/.base" ] || cp "$HOME/$2/.base" "$HOME/$2-$own/.base" || exit 96
     set -- "$1" "$2-$own" "$3"
   fi
   ( while kill -0 $$ 2>/dev/null; do touch -c "$HOME/$2"; sleep 600; done ) < /dev/null > /dev/null 2>&1 &
@@ -402,8 +538,8 @@ if [ "${1:-}" != --locked ]; then
   ticket= waiter= watcher=
   rm -f "$part.stopped" "$HOME/gate/running/$$" # of a killed check that had this pid
   trap 'pkill -P "$beat"; [ -z "$watcher" ] || pkill -P "$watcher"; kill "$beat" $waiter $watcher 2>/dev/null; rm -f "$part" "$part.stopped" "$HOME/gate/running/$$"' EXIT
-  [ -n "$nowait" ] || [ "$line" != turn ] || enqueue "$@"
-  # Two checks of the same head share its copy, so they run one after the other.
+  [ -n "$nowait" ] || [ "$line" != turn ] || enqueue "$1" "$head_dir" "$3"
+  # Checks sharing a copy run one after the other.
   exec 7< "$HOME/$2" || exit 96
   if ! flock -n 7; then
     [ -z "$nowait" ] || taken
@@ -417,7 +553,7 @@ if [ "${1:-}" != --locked ]; then
   fi
   # The check of this head that was just waited for may have been this very one.
   reuse
-  if [ "$line" = quick ]; then take_quick; elif [ -n "$ticket" ]; then take_place "$2"; else take_lane; fi
+  if [ "$line" = quick ]; then take_quick; elif [ -n "$ticket" ]; then take_place "$head_dir"; else take_lane; fi
   # From here on only this run counts, also when it fails.
   rm -f "$HOME/gate/results/$key" 2>/dev/null
   mkdir -p "$HOME/gate/results" 2>/dev/null
@@ -444,12 +580,28 @@ if [ "${1:-}" != --locked ]; then
   # Still under the lock of this head (fd 7), so another check of it waits and then writes its own.
   exec 9>&-
   rm -f "$HOME/gate/running/$$"
-  [ ! -s "$HOME/$2/.ready" ] || find "$HOME/$2" -mindepth 1 -maxdepth 1 ! -name .ready ! -name .base -exec rm -rf {} + 2>/dev/null
+  if [ -s "$HOME/$2/.ready" ]; then
+    # Retry only on leftovers, changing directories alone. Files can be hard links to the package store.
+    find "$HOME/$2" -mindepth 1 -maxdepth 1 ! -name .ready ! -name .base -exec rm -rf {} + 2>/dev/null || {
+      find "$HOME/$2" -type d ! -perm -u=rwx -exec chmod u+rwx {} \; 2>/dev/null
+      find "$HOME/$2" -mindepth 1 -maxdepth 1 ! -name .ready ! -name .base -exec rm -rf {} + 2>/dev/null
+    }
+  fi
   # Said only now that the place is free, and not for ever: the client may be the one that does not read.
   [ -z "$stopped" ] || { timeout 10 printf '\n[remote-check] stopped: %s; no result, the next one starts\n' "$stopped"; exit 96; }
   exit "${status[0]}"
 fi
 lane=$2; shift 2
+# Keep temporary files off memory-backed /tmp. The lane lock protects leftovers from a killed check.
+# Only folders are made writable again: a file can be a hard link to one of the package store.
+mkdir -p "$HOME/gate/tmp"
+wipe() { find "$1" -type d ! -perm -u=rwx -exec chmod u+rwx {} \;; rm -rf "$1"; }
+while IFS= read -r -d '' old; do wipe "$old"; done 2>/dev/null \
+  < <(find "$HOME/gate/tmp" -mindepth 1 -maxdepth 1 \( -name "$lane.*" -o -mmin +1440 \) -print0)
+own_tmp=$(mktemp -d "$HOME/gate/tmp/$lane.XXXXXX") || exit 96
+export TMPDIR=$own_tmp
+drop_tmp() { [ -z "$own_tmp" ] || wipe "$own_tmp" 2>/dev/null; }
+trap drop_tmp EXIT
 db=$1 dir=$HOME/$2 cmd=$(printf %s "$3" | base64 -d)
 # The package store must sit on the same disk as the copies, or pnpm cannot hard-link.
 export npm_config_store_dir=$HOME/gate/pnpm-store
@@ -483,7 +635,7 @@ if [ "$db" = 1 ]; then
   rm -rf "$pgdir".* # left by a killed check; only one runs in a lane
   data=$(mktemp -d "$pgdir.XXXXXX") pg=
   stop() { [ -n "$pg" ] && { kill -INT "$pg" 2>/dev/null; wait "$pg" 2>/dev/null; }; find "$data" -delete 2>/dev/null; }
-  trap stop EXIT
+  trap 'stop; drop_tmp' EXIT
   trap 'exit 129' HUP INT TERM
   head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$data/pw"
   LD_LIBRARY_PATH=$native/lib "$native/bin/initdb" -D "$data/db" -U postgres -A scram-sha-256 --pwfile="$data/pw" -E UTF8 --locale=C.UTF-8 > "$data/init.log" 2>&1 \
@@ -497,8 +649,25 @@ if [ "$db" = 1 ]; then
   export DATABASE_URL TEST_DATABASE_ADMIN_URL=$DATABASE_URL
 fi
 # Without the locks: a process that the command leaves behind would keep the lane taken.
-bash -c "$cmd" 7<&- 9>&-
+# Warn once at five sixths of the scope limit, excluding reclaimable file cache.
+case $lane in quick) limit=2048 ;; 1|2) limit=6144 ;; *) limit=5120 ;; esac
+( nap=; trap '[ -z "$nap" ] || kill "$nap"; exit' TERM # its sleep must not outlive it
+  stat=${GATE_STAT:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.stat}
+  while kill -0 $$ && [ -r "$stat" ]; do
+    held=$(awk '$1 == "anon" || $1 == "shmem" { sum += $2 } END { print int(sum / 1048576) }' "$stat")
+    if (( held * 6 >= limit * 5 )); then
+      printf '\n[remote-check] near the memory limit (%s of %s MB)\n' "$held" "$limit"
+      break
+    fi
+    sleep 2 > /dev/null & nap=$!
+    wait "$nap"
+  done
+) < /dev/null 2>/dev/null 7<&- 9>&- &
+sampler=$!
+# Nobody types here: a test runner that sees a terminal as its input (vitest) would wait for changes and never end.
+bash -c "$cmd" < /dev/null 7<&- 9>&-
 rc=$?
+{ kill "$sampler"; wait "$sampler"; } 2>/dev/null
 # A command stopped for lack of memory says nothing about the code: end without a result (96) instead of a failure.
 if [ "$rc" != 0 ] && grep -qE '^oom_kill [1-9]' "${GATE_EVENTS:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.events}" 2>/dev/null; then
   echo "[remote-check] out of memory on the server: no result"; exit 96

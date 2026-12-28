@@ -35,4 +35,8 @@ check 'low space: copies of the last half hour stay'  'a b'      START=0 -- a:5 
 check 'low space: a copy in use stays'                'a slow'   START=0 -- a:5 slow:300 c:35
 kill "$busy" 2>/dev/null
 check 'free space unknown: only a day-old copy goes'  'a b'      BROKEN=1 START=0 -- a:130 b:200 c:1450
+closed=$tmp/closed/gate/heads/old
+mkdir -p "$closed/cache/files"; chmod 000 "$closed/cache"; touch -d '-2 days' "$closed"
+HOME=$tmp/closed bash "$script" --clean
+if [ -n "$(ls -A "$tmp/closed/gate/heads")" ]; then echo 'FAIL closed directory left on disk'; fail=1; fi
 exit $fail

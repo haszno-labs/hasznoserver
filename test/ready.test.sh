@@ -4,7 +4,7 @@
 set -uo pipefail
 export HASZNOSERVER_SSH=test@server
 # Run through remote-check.sh, this file would inherit its settings.
-unset REMOTE_CHECK_BRANCH REMOTE_CHECK_COMMITTED REMOTE_CHECK_FRESH REMOTE_CHECK_NOWAIT REMOTE_CHECK_PRIORITY REMOTE_CHECK_READY REMOTE_CHECK_NOWAIT
+unset REMOTE_CHECK_SESSION CLAUDE_CODE_SESSION_ID REMOTE_CHECK_BRANCH REMOTE_CHECK_COMMITTED REMOTE_CHECK_FRESH REMOTE_CHECK_NOWAIT REMOTE_CHECK_PRIORITY REMOTE_CHECK_READY REMOTE_CHECK_NOWAIT
 here=$(cd "$(dirname "$0")/../lib" && pwd)
 script=$here/remote-check-run.sh
 tmp=$(mktemp -d) || exit 1
@@ -18,7 +18,7 @@ home() { # a new HOME with installed copies and both places taken (fd 4 and 5), 
   printf '#!/usr/bin/env bash\nprintf "Avail\\n50G\\n"\n' > "$HOME/gate/bin/df"
   chmod +x "$HOME/gate/bin/"*
   echo "MemAvailable: 5120000 kB" > "$HOME/meminfo"; echo 'oom_kill 0' > "$HOME/events"
-  export GATE_MEMINFO=$HOME/meminfo GATE_EVENTS=$HOME/events GATE_POLL=0.1 GATE_SETTLE=0
+  export GATE_MEMINFO=$HOME/meminfo GATE_EVENTS=$HOME/events GATE_POLL=0.1 GATE_SETTLE=0 GATE_SCOPES=$HOME/scopes
   for d in head-a head-b head-c; do
     mkdir "$HOME/gate/heads/$d"; ( cd "$HOME/gate/heads/$d" && git init -q && touch .installed .ready && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )
   done
@@ -45,6 +45,14 @@ home; ask a head-a 0; ask b head-b 1; go
 ok 'ready goes before an older normal check' "$(order)" 'b a'
 home; aged 3700 a head-a 0; ask b head-b 1; go
 ok 'a check that has waited over an hour longer goes first' "$(order)" 'a b'
+heads() { for t in "$HOME"/gate/queue/*.t; do sed -n '5s/.*\///p' "$t"; done | paste -sd' '; }
+home; ask a head-a 1; t=$(sed -n 11p "$HOME"/gate/queue/*.t); go
+ok 'the ticket knows when it was asked, not an hour earlier' "$(($(date +%s) - t / 1000000000 < 30))" 1
+home; ask a head-a 1 br 100 'echo x >> $HOME/order'; kill -HUP -- "-$last"; wait "$last" 2>/dev/null; sed -i 11s/.*/777/ "$HOME"/gate/queue/*.t
+ask a head-a 1 br 100 'echo x >> $HOME/order'
+ok 'asked again it still knows the first time' "$(sed -n 11p "$HOME"/gate/queue/*.t)" 777
+ask c head-c 1 br 200 'echo x >> $HOME/order'
+ok 'and so does the newer commit that takes its place' "$(heads) $(cat "$HOME"/gate/queue/*.t | sed -n 11p)" 'head-c 777'; go
 home; ask a head-a 1; ask b head-b 1; go
 ok 'two ready checks keep their order' "$(order)" 'a b'
 home; ask a head-a 0; ask b head-b 0 br 100 'echo x >> $HOME/order'; ask c head-c 1 br 200 'echo x >> $HOME/order'; go
@@ -53,6 +61,22 @@ home; aged 7200 a head-a 0 br 100 'echo x >> $HOME/order'; aged 5400 b head-b 0;
 ok 'and keeps the older place when that is earlier' "$(order)" 'x b'
 home; ask a head-a 0; ask b head-b 0; go
 ok 'the place in line is said once' "$(grep -c 'in line' "$HOME/b.out") $(grep -c 'number 2 in line' "$HOME/b.out")" '1 1'
+# A window that waits for one check goes before the further checks of another.
+home; REMOTE_CHECK_SESSION=w1 ask a head-a 0; REMOTE_CHECK_SESSION=w1 ask b head-b 0; REMOTE_CHECK_SESSION=w2 ask c head-c 0
+ok 'a second check of a window stands further back' "$(heads)" 'head-a head-c head-b'
+g_a=$(echo "$asked" | awk '{ print $(NF - 2) }'); kill -HUP -- "-$g_a"; sleep 1
+ok 'and gets its place back when it is the only one left' "$(heads)" 'head-a head-b head-c'
+go; ok 'both still run' "$(order)" 'b c'
+home; REMOTE_CHECK_SESSION=w1 ask a head-a 0; REMOTE_CHECK_SESSION=w1 ask b head-b 1; ask c head-c 0; go
+ok 'ready stays ahead, also as the second check of a window' "$(order)" 'b a c'
+home; REMOTE_CHECK_SESSION=w1 ask a head-a 0; g_a=$last; REMOTE_CHECK_SESSION=w1 ask b head-b 0; REMOTE_CHECK_SESSION=w1 ask d head-b 1; ask c head-c 0
+kill -HUP -- "-$g_a"; rm "$(grep -lx gate/heads/head-a "$HOME"/gate/queue/*.t)"; sleep 1
+ok 'a check of its window that waits for this one does not hold it back' "$(heads)" 'head-b head-b head-c'; go
+home; ask a head-a 0; ask b head-b 0; go
+ok 'no window known: the order of arrival' "$(order)" 'a b'
+home; REMOTE_CHECK_SESSION=w1 ask a head-a 0; REMOTE_CHECK_SESSION=w1 ask b head-b 0; kill -HUP -- "-$last"; wait "$last" 2>/dev/null
+REMOTE_CHECK_SESSION=w1 ask b head-b 0; REMOTE_CHECK_SESSION=w2 ask c head-c 0; go
+ok 'asked again it keeps the place further back, and all run' "$(order)" 'a b c'
 # Small checks: a fake pnpm notes the last word of what ran.
 smalls() { home; printf '#!/usr/bin/env bash\necho "${@: -1}" >> "$HOME/order"\n' > "$HOME/gate/bin/pnpm"; chmod +x "$HOME/gate/bin/pnpm"; }
 one='pnpm exec vitest run a.test.ts' types='pnpm exec tsc --noEmit && pnpm exec vitest run b.test.ts'
@@ -97,4 +121,7 @@ client 'pnpm gate'; ok 'a gate without --ready gets the hint' "$(sent) $(said 'w
 client 'pnpm test'; ok 'another command gets none' "$(said 'while developing')" 0
 g update-ref refs/remotes/origin/main "$(g commit-tree -p HEAD -m main "$(g rev-parse 'HEAD^{tree}')")"
 client --ready 'pnpm gate'; ok 'not ready: origin/main is not in the head' "$(sent) $(said 'ready ignored')" '0 1'
+CLAUDE_CODE_SESSION_ID=0a-b client 'pnpm test'; ok 'the window goes along' "$(grep -c 'REMOTE_CHECK_SESSION=0a-b ' "$HOME/sent")" 1
+HASZNOSERVER_SSH= XDG_CONFIG_HOME=$HOME client true
+ok 'no server: desktop alternative' "$? $(said 'blue test "<command>"')" '2 1'
 exit $fail

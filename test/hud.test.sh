@@ -15,6 +15,7 @@ ok 'running and waiting' "$(show "{\"running\":[{\"command\":\"pnpm typecheck &&
 "h Hasznoserver · 1 running · 1 waiting
 ├─ ● aaaaaaaa  typecheck + 2 test files  running · 3m
 └─ ◯ ${head:0:8}  build                     #1 in line · 45s · yours"
+ok 'a small slot' "$(show '{"running":[{"command":"tsc --noEmit","small":true,"head":"ffffffffffff","seconds":8}],"waiting":[]}' | grep -c 'running (small) · 8s')" 1
 ok 'a long line: the first three, the own one and a count' "$(show "{\"running\":[],\"waiting\":[$(w a1),$(w a2),$(w a3),$(w a4),$(w "$head")]}" | sed 's/  tests.*in line/ in line/')" \
 "h Hasznoserver · 5 waiting
 ├─ ◯ a1 in line · 5s

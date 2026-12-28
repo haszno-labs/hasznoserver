@@ -104,6 +104,12 @@ cp "$here/remote-check.sh" "$script" "$tmp/repo/scripts/"
 ( cd "$tmp/repo" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )
 client() { ( cd "$tmp/repo" && PATH=$tmp/ssh:$PATH scripts/remote-check.sh "$@" ) > "$HOME/out" 2>&1 4>&- 5>&-; rc=$?; }
 home
+# Simulate losing the race to create the ref on the first upload.
+printf '#!/usr/bin/env bash\nif [[ " $* " == *" send-pack "* ]]; then echo x >> "$HOME/uploads"; [ -e "$HOME/retry" ] || { touch "$HOME/retry"; exit 1; }; fi\nexec %s "$@"\n' "$(command -v git)" > "$tmp/ssh/git"
+chmod +x "$tmp/ssh/git"
+client "$pass"; ok 'retry a concurrent upload' "$rc $(wc -l < "$HOME/uploads")" '0 2'
+rm "$tmp/ssh/git"
+home
 client "$pass"; a="$rc $(runs) $(reused)"; client "$pass"
 ok 'client: passes, then reuses' "$a $rc $(runs) $(reused)" '0 1 0 0 1 1'
 ok 'client: the output is complete' "$(grep -c '^to-out$\|^to-err$\|^no newline at the end$' "$HOME/out") $(grep -c '__remote_check' "$HOME/out")" '3 0'
@@ -267,6 +273,8 @@ ticket 9100000000000.t 20
 ticket 9800000000000.t 30
 ticket 9000000000000.t 99
 EOF
+sed 's/^ticket 9100000000000.t 20$/& 9970000000000/' "$tmp/line" > "$tmp/asked"
+ok 'status: seconds since it was asked, not since its place' "$(status "cat '$tmp/asked'" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).waiting.map((w) => `${w.command}:${w.seconds}`).join())')" 'came back:30,old version:500,with ticket:200'
 ok 'status: the order of the line' "$(status "cat '$tmp/line'" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).waiting.map((w) => `${w.command}:${w.seconds}`).join())')" 'came back:900,old version:500,with ticket:200'
 cat > "$tmp/fast" <<EOF
   10  9 10  40 bash $r 0 gate/heads/aaaaaaaaaaaa $(b64 'bash a.test.sh')
@@ -275,6 +283,10 @@ EOF
 ok 'status: a quick check runs' "$(status "cat '$tmp/fast'")" '{"name":"hasznoserver","places":2,"running":[{"command":"bash a.test.sh","head":"aaaaaaaaaaaa","seconds":30}],"waiting":[]}'
 sed -e 's/--locked quick/--locked 1/' -e 's/-quick /-release /' "$tmp/fast" > "$tmp/release"
 ok 'status: a release runs' "$(status "cat '$tmp/release'")" '{"name":"hasznoserver","places":2,"running":[{"command":"bash a.test.sh","head":"aaaaaaaaaaaa","seconds":30}],"waiting":[]}'
+sed 's/--locked quick/--locked 4/;s/-quick /-small-123abc /' "$tmp/fast" > "$tmp/small"
+sed -n '2s/11 10/12 11/p' "$tmp/small" >> "$tmp/helper"
+cat "$tmp/helper" >> "$tmp/small"
+ok 'status: no second row for the memory sampler' "$(status "cat '$tmp/small'")" '{"name":"hasznoserver","places":2,"running":[{"command":"bash a.test.sh","head":"aaaaaaaaaaaa","seconds":30,"small":true}],"waiting":[]}'
 ok 'status: nothing running' "$(status true)" '{"name":"hasznoserver","places":2,"running":[],"waiting":[]}'
 got=$(status 'exit 255'); ok 'status: not reachable' "$? [$got]" '1 []'
 SECONDS=0; got=$(status 'exec sleep 30'); st=$?

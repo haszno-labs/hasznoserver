@@ -11,8 +11,8 @@
 #
 # The exit code is the check's own. 96 = no result (server off, connection lost, newer commit asked for): not a failed
 # check. Stopping this command stops the check on the server too.
-# Two checks run at a time, the second only when enough memory is free. Small ones (a typecheck, or up to 12 named test
-# files) go ahead in line. `node --test ...` and `bash ...test.sh` have a lane of their own.
+# Two general slots, up to four more for targeted tests and single-package type checks as memory permits.
+# Script tests (node --test with files, bash …test.sh) have a separate quick slot.
 # REMOTE_CHECK_FRESH=1 runs a check again although the same commit and command passed within a day.
 set -uo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -22,6 +22,9 @@ args=(); for arg; do if [ "$arg" = --ready ]; then ready=1; else args+=("$arg");
 db=0; [ "${1:-}" = --db ] && { db=1; shift; }
 [ $# -eq 1 ] || { sed -n '2,16p' "$0"; exit 2; }
 cmd=$1
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host
+host=${HASZNOSERVER_SSH:-$(cat "$conf" 2>/dev/null)}
+[ -n "$host" ] || { echo "remote-check: no server yet, run: hasznoserver setup user@host. With the Haszno desktop app, blue test \"<command>\" runs on this computer" >&2; exit 2; }
 root=$(git rev-parse --show-toplevel) || exit 2
 [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || { echo "remote-check: commit first, only the committed head is checked" >&2; exit 2; }
 head=$(git -C "$root" rev-parse --short=12 HEAD)
@@ -38,9 +41,6 @@ if [ -n "$ready" ]; then
 elif [[ $cmd =~ "$gate"$after ]]; then
   echo "remote-check: while developing check only the touched tests; use --ready for the full gate of a head that is going to be merged" >&2
 fi
-conf=${XDG_CONFIG_HOME:-$HOME/.config}/hasznoserver/host
-host=${HASZNOSERVER_SSH:-$(cat "$conf" 2>/dev/null)}
-[ -n "$host" ] || { echo "remote-check: no server yet, run: hasznoserver setup user@host" >&2; exit 2; }
 ssh_=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=20 -o LogLevel=ERROR "$host")
 dir=gate/heads/$head
 encoded=$(printf %s "$cmd" | base64 -w0)
@@ -59,6 +59,8 @@ committed=$(git -C "$root" log -1 --no-show-signature --format=%ct HEAD)
 # With the project's address: several projects may share a server, and their branches have the same names.
 project=$(git -C "$root" remote get-url origin 2>/dev/null || git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 [ -z "$branch" ] || branch="REMOTE_CHECK_BRANCH=$(printf '%s %s' "$project" "$branch" | sha256sum | cut -c1-64) REMOTE_CHECK_COMMITTED=$committed "
+session=${REMOTE_CHECK_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+if [[ $session =~ ^[A-Za-z0-9_-]+$ ]]; then session="REMOTE_CHECK_SESSION=$session "; else session=; fi
 if [ "${REMOTE_CHECK_NOWAIT:-}" = 1 ]; then
   nowait='REMOTE_CHECK_NOWAIT=1 '
   # With what is asked for: a saved result is given also when both places are taken.
@@ -79,8 +81,12 @@ if ! "${ssh_[@]}" "test -f $dir/.ready && touch $dir && touch -c gate/repo.git/r
   # empty folder: its files are written when its turn comes. send-pack: this is no push to the project's remote,
   # so its hooks do not belong here.
   full=$(git -C "$root" rev-parse "$head^{commit}") || exit 96 # not HEAD: a commit may have been made since the start
+  send_head() {
+    GIT_SSH_COMMAND="${ssh_[*]:0:${#ssh_[@]}-1}" git -C "$root" send-pack --quiet --force "$host:gate/repo.git" "$full:refs/checks/$head" > /dev/null
+  }
+  # A concurrent upload can create the ref first. Retry against the updated repository.
   "${ssh_[@]}" "$run --repo" < /dev/null \
-    && GIT_SSH_COMMAND="${ssh_[*]:0:${#ssh_[@]}-1}" git -C "$root" send-pack --quiet --force "$host:gate/repo.git" "$full:refs/checks/$head" > /dev/null \
+    && { send_head || { sleep 2; send_head; }; } \
     && "${ssh_[@]}" "mkdir -p $dir && echo $full > $dir/.ready.$$ && mv $dir/.ready.$$ $dir/.ready" \
     || { echo "remote-check: copying the head failed" >&2; exit 96; }
 fi
@@ -102,7 +108,7 @@ awk -v rc="$tmp/rc" '{ gsub(/\r/, "") }
   { print; fflush() }
   END { if (last != "") { sub(/.*=/, "", last); print last > rc } }' < "$tmp/out" &
 filter=$!
-"${ssh_[@]}" -tt "$nowait$fresh$priority$ready$branch$run $db $dir $encoded" < /dev/null > "$tmp/out" &
+"${ssh_[@]}" -tt "$nowait$fresh$priority$ready$branch$session$run $db $dir $encoded" < /dev/null > "$tmp/out" &
 ssh_pid=$!
 wait "$ssh_pid"; ssh_status=$?; ssh_pid=
 wait "$filter"

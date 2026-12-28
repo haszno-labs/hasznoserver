@@ -15,7 +15,7 @@ home() { # <free MB> → a new HOME with three installed copies; systemd-run onl
   printf '#!/usr/bin/env bash\nprintf "Avail\\n%%sG\\n" "${DISK:-50}"\n' > "$HOME/gate/bin/df"
   chmod +x "$HOME/gate/bin/"*
   echo "MemAvailable: $(($1 * 1024)) kB" > "$HOME/meminfo"; echo 'oom_kill 0' > "$HOME/events"
-  export GATE_MEMINFO=$HOME/meminfo GATE_EVENTS=$HOME/events GATE_POLL=0.1 GATE_SETTLE=0
+  export GATE_MEMINFO=$HOME/meminfo GATE_EVENTS=$HOME/events GATE_POLL=0.1 GATE_SETTLE=0 GATE_SCOPES=$HOME/none
   for d in lane-a lane-b lane-c; do
     mkdir "$HOME/gate/heads/$d"; ( cd "$HOME/gate/heads/$d" && git init -q && touch .installed .ready && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )
   done
@@ -42,6 +42,19 @@ ok 'lane 1 beside a busy lane 2 needs memory too' "$(cat "$HOME/ended")" 1
 home 9000; run lane-a 'sleep 5 > /dev/null 2>&1 & echo $! > $HOME/left' a
 ok 'a process left behind frees the lane' "$(kill -0 "$(cat "$HOME/left")" && flock -n "$HOME/gate/lock" echo free)" free
 ok 'no heartbeat is left behind' "$(for p in $(pgrep -x sleep); do grep -qz "^HOME=$HOME$" "/proc/$p/environ" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline"; done | grep -c "sleep 600")" 0
+home 9000; mkdir -p "$HOME/gate/tmp/1.killed/closed/x"; chmod 000 "$HOME/gate/tmp/1.killed/closed"; run lane-a 'f=$(mktemp) && echo "$f" > $HOME/made; ls $HOME/gate/tmp | wc -l > $HOME/dirs' a
+ok 'temporary files: in a folder of its own on the disk' "$(cut -c1-$((${#HOME} + 12)) "$HOME/made") $(cat "$HOME/dirs")" "$HOME/gate/tmp/1. 1"
+ok 'temporary files: gone afterwards, also of a killed check' "$(ls "$HOME/gate/tmp" | wc -l)" 0
+echo x > "$HOME/stored"; chmod 444 "$HOME/stored"; run lane-a 'mkdir $TMPDIR/d && ln $HOME/stored $TMPDIR/d/x && chmod 500 $TMPDIR/d' b
+ok 'temporary files: a link to another file leaves that one as it was' "$(stat -c %a "$HOME/stored") $(ls "$HOME/gate/tmp" | wc -l)" '444 0'
+echo 'file 9999999999' > "$HOME/stat"
+GATE_STAT=$HOME/stat run lane-a 'sleep 0.3' a
+ok 'file cache alone needs no warning' "$(grep -c 'near the memory limit' "$HOME/a.out")" 0
+printf 'anon 5100273664\nshmem 536870912\n' > "$HOME/stat"
+GATE_STAT=$HOME/stat run lane-a 'sleep 0.4; exit 3' a
+ok 'near the cap: one warning and the command result' "$(grep -c 'near the memory limit' "$HOME/a.out") $(grep -c '^__remote_check_exit=3' "$HOME/a.out")" '1 1'
+echo 'anon 1' > "$HOME/stat"; for i in 1 2 3 4 5 6 7 8; do GATE_STAT=$HOME/stat run lane-a 'exit 0' a; sleep 0.0$i; done
+ok 'a short command leaves no memory watcher behind' "$(for p in $(pgrep -x sleep); do grep -qz "^HOME=$HOME$" "/proc/$p/environ" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline"; done | grep -c 'sleep 2')" 0
 home 9000; run lane-a 'exit 3' a
 ok "the check's own exit code" "$(grep -o 'remote_check_exit=.*' "$HOME/a.out")" 'remote_check_exit=3'
 home 9000; echo 'oom_kill 1' > "$HOME/events"; run lane-a 'exit 137' a; rc=$?

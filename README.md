@@ -24,11 +24,12 @@ use up the memory, the machine freezes, and the browser and the editor get kille
 
 A spare machine with 16 GB of memory is enough. This package adds:
 
-- **A line.** Any number of sessions can ask for a check. At most two run at a time, the second only with
-  enough memory free; one small script test (`node --test …`, `bash ….test.sh`) may run beside them.
+- **A line.** Two big checks can run at once. If memory allows, up to four small checks can run alongside them,
+  each in its own copy. One script test (`node --test <files>` or `bash ….test.sh`, without `--db`) has a separate place.
 - **Only committed code is sent**, and only the part the server does not have yet. Your `.env` is not.
-- **Small ones first.** A few test files (`pnpm exec vitest run <files>`) or a type check (`pnpm typecheck`,
-  `pnpm exec tsc --noEmit`) go ahead of long builds that are still waiting.
+- **Small checks** run Vitest on named files or subfolders, or check types in one package (`pnpm --filter app typecheck`
+  or `pnpm exec tsc --noEmit`). Up to 12 named Vitest test files or a type check go ahead of waiting builds.
+  A project-wide `pnpm typecheck` gets that priority but needs a big place.
 - **Never the same twice.** When the same commit passed the same command within a day, you get that result back
   (for one command, or several joined with `&&`).
 - **A new commit replaces the old one.** The older check of the same branch ends and the next one starts.
@@ -185,7 +186,7 @@ Then ask it for market prices, keywords or your shop's products. From the comman
 ## How it works
 
 Your machine sends the commit over SSH into a shared repository (`~/gate/repo.git`) and takes a place in line. When its turn
-comes, the server writes the files, installs the dependencies and runs the command with a 6 GB memory cap and low priority.
+comes, the server writes the files, installs the dependencies and runs the command with a memory cap of 6 GB (5 GB in a small place, 2 GB for script tests) and low priority.
 There is no daemon and no open port, only SSH. The details are in the comments of
 [`lib/remote-check-run.sh`](lib/remote-check-run.sh).
 

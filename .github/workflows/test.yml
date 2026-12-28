@@ -5,7 +5,7 @@ jobs:
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { part: [clean, lanes, ready, results, hud] } }
+    strategy: { fail-fast: false, matrix: { part: [clean, lanes, small, ready, results, hud] } }
     steps:
       - uses: actions/checkout@v4
       - run: bash test/${{ matrix.part }}.test.sh
