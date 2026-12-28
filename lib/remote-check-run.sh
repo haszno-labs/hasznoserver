@@ -630,21 +630,23 @@ fi
 # Without the locks: a process that the command leaves behind would keep the lane taken.
 # Warn once at five sixths of the scope limit, excluding reclaimable file cache.
 case $lane in quick) limit=2048 ;; 1|2) limit=6144 ;; *) limit=5120 ;; esac
-( stat=${GATE_STAT:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.stat}
+( nap=; trap '[ -z "$nap" ] || kill "$nap"; exit' TERM # its sleep must not outlive it
+  stat=${GATE_STAT:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.stat}
   while kill -0 $$ && [ -r "$stat" ]; do
     held=$(awk '$1 == "anon" || $1 == "shmem" { sum += $2 } END { print int(sum / 1048576) }' "$stat")
     if (( held * 6 >= limit * 5 )); then
       printf '\n[remote-check] near the memory limit (%s of %s MB)\n' "$held" "$limit"
       break
     fi
-    sleep 2 > /dev/null
+    sleep 2 > /dev/null & nap=$!
+    wait "$nap"
   done
 ) < /dev/null 2>/dev/null 7<&- 9>&- &
 sampler=$!
 # Nobody types here: a test runner that sees a terminal as its input (vitest) would wait for changes and never end.
 bash -c "$cmd" < /dev/null 7<&- 9>&-
 rc=$?
-{ pkill -P "$sampler"; kill "$sampler"; wait "$sampler"; } 2>/dev/null
+{ kill "$sampler"; wait "$sampler"; } 2>/dev/null
 # A command stopped for lack of memory says nothing about the code: end without a result (96) instead of a failure.
 if [ "$rc" != 0 ] && grep -qE '^oom_kill [1-9]' "${GATE_EVENTS:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/memory.events}" 2>/dev/null; then
   echo "[remote-check] out of memory on the server: no result"; exit 96

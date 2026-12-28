@@ -51,6 +51,8 @@ ok 'file cache alone needs no warning' "$(grep -c 'near the memory limit' "$HOME
 printf 'anon 5100273664\nshmem 536870912\n' > "$HOME/stat"
 GATE_STAT=$HOME/stat run lane-a 'sleep 0.4; exit 3' a
 ok 'near the cap: one warning and the command result' "$(grep -c 'near the memory limit' "$HOME/a.out") $(grep -c '^__remote_check_exit=3' "$HOME/a.out")" '1 1'
+echo 'anon 1' > "$HOME/stat"; for i in 1 2 3 4 5 6 7 8; do GATE_STAT=$HOME/stat run lane-a 'exit 0' a; sleep 0.0$i; done
+ok 'a short command leaves no memory watcher behind' "$(for p in $(pgrep -x sleep); do grep -qz "^HOME=$HOME$" "/proc/$p/environ" 2>/dev/null && tr '\0' ' ' < "/proc/$p/cmdline"; done | grep -c 'sleep 2')" 0
 home 9000; run lane-a 'exit 3' a
 ok "the check's own exit code" "$(grep -o 'remote_check_exit=.*' "$HOME/a.out")" 'remote_check_exit=3'
 home 9000; echo 'oom_kill 1' > "$HOME/events"; run lane-a 'exit 137' a; rc=$?
