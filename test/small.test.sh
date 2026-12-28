@@ -57,10 +57,15 @@ home 6200; third "$one" > /dev/null; rm -rf "$HOME/gate/results" # a check that 
 GATE_SETTLE=9 REMOTE_CHECK_NOWAIT=1 "$script" 0 gate/heads/lane-b "$(printf 'sleep 5' | base64 -w0)" > /dev/null 2>&1 & sleep 1.5
 timeout -k 5 2 "$script" 0 gate/heads/lane-a "$(printf %s "$one" | base64 -w0)" > /dev/null 2>&1; rc=$?; wait
 ok 'small: not while a start without waiting settles' "$rc" 124
-for c in 'pnpm -r typecheck' 'pnpm typecheck' 'pnpm run typecheck'; do
-  home 6200; ok "small: both type checks at once are too big: $c" "$(third "$c")" 124
+quick() { REMOTE_CHECK_NOWAIT=1 timeout 5 "$script" 0 gate/heads/lane-a "$(printf 'bash a.test.sh' | base64 -w0)" 2>&1 | grep -o 'exit=.*'; }
+lane_a() { home "$1"; ( cd "$HOME/gate/heads/lane-a" && echo 'exit 0' > a.test.sh && git add -A && git -c user.name=t -c user.email=t@t commit -qm q ); }
+lane_a 6200; mkdir -p "$HOME/gate/queue"; exec 8> "$HOME/gate/queue/.settle"; flock 8; ok 'quick: not while another start settles' "$(quick 8>&-)" 'exit=75'; exec 8>&-
+lane_a 5200; runs check-3.scope 100 5; ok 'quick: beside a small one that has only started' "$(quick)" 'exit=0'
+lane_a 4900; runs check-3.scope 100 5; ok 'quick: leaves room for it' "$(quick)" 'exit=75'
+for c in 'pnpm -r typecheck' 'pnpm typecheck' 'pnpm run typecheck' 'pnpm -C . typecheck' 'pnpm --filter . typecheck' 'cd web || pnpm typecheck' 'cd web; pnpm typecheck'; do
+  home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: both type checks at once are too big: $c" "$(third "$c")" 124
 done
-for c in 'pnpm --filter api typecheck' 'cd web && pnpm typecheck' '(cd web && pnpm typecheck) && (cd web && pnpm typecheck)'; do home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: $c" "$(third "$c")" 0; done
+for c in 'pnpm --filter api typecheck' 'pnpm -C web typecheck' 'cd web && pnpm typecheck' '(cd web && pnpm typecheck) && (cd web && pnpm typecheck)'; do home 6200; mkdir "$HOME/gate/heads/lane-a/web"; ok "small: $c" "$(third "$c")" 0; done
 # Not only the smallest: whatever names what it tests, also with a loop of its own around it.
 for c in 'cd web && pnpm exec vitest run src/components src/i18n' 'cd api && pnpm exec vitest run --maxWorkers=2 test/a.test.ts 2>&1' \
   'r=0; (cd api && pnpm exec vitest run test/a.test.ts) || r=1; (cd web && pnpm exec vitest run src/lib) || r=1; exit $r' \

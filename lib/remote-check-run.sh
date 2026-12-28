@@ -68,23 +68,26 @@ reuse() {
 # Only named Vitest targets and single-package type checks can use a spare small slot.
 # Accept simple chains and groups with status bookkeeping. Unknown commands stay in the main line.
 targeted() {
-  local text part scoped= outer= closed= found= path='[A-Za-z0-9_][A-Za-z0-9_./-]*'
+  local text part scoped= outer= closed= into= found= path='[A-Za-z0-9_][A-Za-z0-9_./-]*'
   local prefix='(pnpm ((--filter|-C) [@A-Za-z0-9_./-]+ )?exec )?'
   local target='([A-Za-z0-9_.-]+\.test\.[jt]sx?|[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9_./-]*)'
   text=$(printf %s "$1" | base64 -d) || return 1
   [[ $text != *$'\n'* && $text != *..* ]] || return 1
   text=${text// 2>&1/}
-  text=${text//&&/$'\n'}; text=${text//;/$'\n'}; text=${text//||/$'\n'}
+  text=${text//&&/$'\n'}; text=${text//;/$'\n;'}; text=${text//||/$'\n|'}
   while read -r part; do
     # A folder entered in a group holds until its end.
     [ -z "$closed" ] || { scoped=$outer closed=; }
+    # After || the folder was not entered, and after cd …; nobody knows.
+    [[ $part != \|* && ( $part != \;* || -z $into ) ]] || scoped=
+    into=; part=${part#[|;]}; part=${part#"${part%%[! ]*}"}
     [[ $part != \(* ]] || { outer=$scoped; part=${part#(}; }
     [[ $part != *\) ]] || { closed=1; part=${part%)}; }
-    if [[ $part =~ ^cd\ $path$ ]]; then scoped=1; continue
+    if [[ $part =~ ^cd\ $path$ ]]; then scoped=1 into=1; continue
     elif [[ $part =~ ^[a-zA-Z_]+=(0|1|\$\?)$ || $part =~ ^exit\ \$[a-zA-Z_]+$ ]]; then continue
     elif [[ $part =~ ^${prefix}vitest\ run(\ --[A-Za-z]+=[A-Za-z0-9_-]+)*(\ $target)+$ ||
             $part =~ ^${prefix}tsc(\ -b)?\ --noEmit$ ||
-            $part =~ ^pnpm\ (--filter|-C)\ [@A-Za-z0-9_./-]+\ (run\ )?typecheck$ ||
+            $part =~ ^pnpm\ (--filter\ [@A-Za-z0-9_./-]*[A-Za-z0-9_-]|-C\ $path)\ (run\ )?typecheck$ ||
             ( -n $scoped && $part =~ ^pnpm\ (run\ )?typecheck$ ) ]]; then found=1
     else return 1; fi
   done <<< "$text"
@@ -334,19 +337,26 @@ quick() {
   cmd=$(printf %s "$2" | base64 -d 2>/dev/null)
   [ "$1" = 0 ] && [[ $cmd =~ $all ]]
 }
-quick_room() {
-  [ "$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}")" -ge 3072 ] \
+quick_room() { # 3 GB now, and its own 2 GB after what the others still grow to
+  local free grow
+  free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${GATE_MEMINFO:-/proc/meminfo}") || return
+  grow=$(growth) || grow=0
+  [ "$free" -ge 3072 ] && [ $((free - grow)) -ge 2048 ] \
     && [ "$(df --output=avail -BG "$HOME/gate/heads/" | tail -1 | tr -dc 0-9)" -ge 5 ]
 }
 take_quick() {
   local said=
+  mkdir -p "$HOME/gate/queue"
   lane=quick; exec 9> "$HOME/gate/lock-quick"
   flock -n 9 || { [ -z "$nowait" ] || taken; said=1; echo "[remote-check] waiting for the quick lane…"; flock 9; }
-  until quick_room; do
+  until hold_settle && quick_room; do
+    exec 6>&-
     [ -z "$nowait" ] || taken
     [ -n "$said" ] || { said=1; echo "[remote-check] waiting for the quick lane…"; }
     sleep "${GATE_POLL:-3}"
   done
+  ( settle ) < /dev/null > /dev/null 2>&1 7>&- 9>&- &
+  exec 6>&-
 }
 # With REMOTE_CHECK_NOWAIT=1 the caller has another place for the check: tell it at once instead of waiting.
 taken() { printf '\n__remote_check_exit=75\n'; exit 75; }
@@ -369,8 +379,8 @@ try_lane() {
   return 1
 }
 # The next in line looks at the memory only when this check has started to use it, or has already ended.
-# A targeted one is counted with all it may use from its first second (see growth), so there the wait is short.
-settle() { local i s=30; [[ $lane != [3-9] ]] || s=5; for ((i = 0; i < ${GATE_SETTLE:-$s}; i++)); do kill -0 $$ 2>/dev/null || break; sleep 1; done; }
+# A targeted or a quick one is counted with all it may use from its first second (see growth), so there the wait is short.
+settle() { local i s=30; [[ $lane == [12] ]] || s=5; for ((i = 0; i < ${GATE_SETTLE:-$s}; i++)); do kill -0 $$ 2>/dev/null || break; sleep 1; done; }
 # Sets $lane and holds its lock on fd 9. The turn (fd 8) keeps the order: only the first in line looks for a lane.
 # With REMOTE_CHECK_PRIORITY=1 (a release) it has a line of its own, and the first in the other line lets it go first.
 # This one is for releases and no-wait callers, who keep no ticket.
@@ -416,7 +426,7 @@ take_place() {
         if flock -n 4; then seen="$(cat "$queue/.served" 2>/dev/null)."; echo "$seen" > "$queue/.held"; else exec 4>&-; fi
       fi
     elif { [ -n "$have" ] || { ! flock -n -s "$queue/.held" true && [ "$(cat "$queue/.held")" = "$(cat "$queue/.served" 2>/dev/null)." ]; }; } \
-      && flock -n -s "$queue/.settle" true && flock -n -s "$HOME/gate/priority" true && try_lane && { hold_settle || { exec 9>&-; false; }; }; then
+      && flock -n -s "$HOME/gate/priority" true && hold_settle && { try_lane || { exec 6>&-; false; }; }; then
       break
     fi
     line_spot
@@ -486,7 +496,8 @@ if [ "${1:-}" = --repo ]; then
 fi
 # --free [<script hash> <db> <head dir> <base64 command>]: a saved result needs no free place.
 if [ "${1:-}" = --free ]; then
-  if [ $# -eq 5 ] && quick "$3" "$5" && mkdir -p "$HOME/gate/heads" && flock -n "$HOME/gate/lock-quick" true && quick_room; then exit 0; fi
+  if [ $# -eq 5 ] && quick "$3" "$5" && mkdir -p "$HOME/gate/heads" "$HOME/gate/queue" && flock -n "$HOME/gate/lock-quick" true \
+    && flock -n -s "$HOME/gate/queue/.settle" true && quick_room; then exit 0; fi
   free_now || { [ $# -eq 5 ] && stored "$(key_of "${@:2}")"; } || exit 75
   exit 0
 fi
@@ -581,11 +592,14 @@ if [ "${1:-}" != --locked ]; then
 fi
 lane=$2; shift 2
 # Keep temporary files off memory-backed /tmp. The lane lock protects leftovers from a killed check.
+# Only folders are made writable again: a file can be a hard link to one of the package store.
 mkdir -p "$HOME/gate/tmp"
-{ find "$HOME/gate/tmp" -mindepth 1 -maxdepth 1 \( -name "$lane.*" -o -mmin +1440 \) -exec chmod -R u+rwX {} \; -exec rm -rf {} \; ; } 2>/dev/null
+wipe() { find "$1" -type d -exec chmod u+rwx {} \;; rm -rf "$1"; }
+while IFS= read -r -d '' old; do wipe "$old"; done 2>/dev/null \
+  < <(find "$HOME/gate/tmp" -mindepth 1 -maxdepth 1 \( -name "$lane.*" -o -mmin +1440 \) -print0)
 own_tmp=$(mktemp -d "$HOME/gate/tmp/$lane.XXXXXX") || exit 96
 export TMPDIR=$own_tmp
-drop_tmp() { [ -z "$own_tmp" ] || { chmod -R u+rwX "$own_tmp"; rm -rf "$own_tmp"; } 2>/dev/null; }
+drop_tmp() { [ -z "$own_tmp" ] || wipe "$own_tmp" 2>/dev/null; }
 trap drop_tmp EXIT
 db=$1 dir=$HOME/$2 cmd=$(printf %s "$3" | base64 -d)
 # The package store must sit on the same disk as the copies, or pnpm cannot hard-link.
